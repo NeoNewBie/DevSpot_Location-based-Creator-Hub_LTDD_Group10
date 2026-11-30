@@ -39,6 +39,18 @@ BEGIN
     );
 END;
 
+IF OBJECT_ID(N'dbo.PasswordResetTokens', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PasswordResetTokens (
+        TokenId   INT IDENTITY(1,1) PRIMARY KEY,
+        UserId    INT NOT NULL REFERENCES dbo.Users(UserId) ON DELETE CASCADE,
+        Token     NVARCHAR(100) NOT NULL UNIQUE,
+        ExpiresAt DATETIME2 NOT NULL,
+        IsUsed    BIT NOT NULL CONSTRAINT DF_PasswordResetTokens_IsUsed DEFAULT 0,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_PasswordResetTokens_CreatedAt DEFAULT SYSUTCDATETIME()
+    );
+END;
+
 IF OBJECT_ID(N'dbo.CreatorProfiles', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.CreatorProfiles (
