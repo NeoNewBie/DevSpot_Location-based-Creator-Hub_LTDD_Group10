@@ -19,6 +19,12 @@ builder.Services.AddRateLimiter(options =>
         limiter.Window = TimeSpan.FromMinutes(1);
         limiter.QueueLimit = 0;
     });
+    options.AddFixedWindowLimiter("password-reset", limiter =>
+    {
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
 });
 
 var app = builder.Build();
@@ -259,6 +265,170 @@ app.MapPost("/api/auth/register", async (
 .RequireRateLimiting("register")
 .WithName("Register");
 
+app.MapPost("/api/auth/forgot-password", async (
+    ForgotPasswordRequest request,
+    IConfiguration configuration,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    var email = request.Email?.Trim().ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email))
+    {
+        return Results.BadRequest(new ErrorResponse("A valid email is required."));
+    }
+
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem(
+            title: "SQL Server connection is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        int? userId = null;
+        await using (var cmd = new SqlCommand("SELECT UserId FROM dbo.Users WHERE Email = @Email AND IsActive = 1", connection))
+        {
+            cmd.Parameters.Add("@Email", System.Data.SqlDbType.NVarChar, 254).Value = email;
+            var result = await cmd.ExecuteScalarAsync(cancellationToken);
+            if (result is int id) userId = id;
+        }
+
+        if (userId.HasValue)
+        {
+            var token = RandomNumberGenerator.GetInt32(100_000, 999_999).ToString();
+            var expiresAt = DateTime.UtcNow.AddMinutes(15);
+
+            await using var insertCmd = new SqlCommand(
+                """
+                INSERT INTO dbo.PasswordResetTokens (UserId, Token, ExpiresAt)
+                VALUES (@UserId, @Token, @ExpiresAt)
+                """,
+                connection);
+            insertCmd.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId.Value;
+            insertCmd.Parameters.Add("@Token", System.Data.SqlDbType.NVarChar, 100).Value = token;
+            insertCmd.Parameters.Add("@ExpiresAt", System.Data.SqlDbType.DateTime2).Value = expiresAt;
+            await insertCmd.ExecuteNonQueryAsync(cancellationToken);
+
+            return Results.Ok(new { message = "Password reset token generated.", previewToken = token });
+        }
+
+        return Results.Ok(new { message = "If the email exists, a password reset token has been generated." });
+    }
+    catch (SqlException exception)
+    {
+        logger.LogError(exception, "Forgot password query failed.");
+        return Results.Problem(
+            title: "Could not process password reset request.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
+.RequireRateLimiting("password-reset")
+.WithName("ForgotPassword");
+
+app.MapPost("/api/auth/reset-password", async (
+    ResetPasswordRequest request,
+    IConfiguration configuration,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    var email = request.Email?.Trim().ToLowerInvariant();
+    var token = request.Token?.Trim();
+    var newPassword = request.NewPassword;
+
+    if (string.IsNullOrWhiteSpace(email) ||
+        string.IsNullOrWhiteSpace(token) ||
+        string.IsNullOrWhiteSpace(newPassword) ||
+        newPassword.Length is < 8 or > 128)
+    {
+        return Results.BadRequest(new ErrorResponse("Invalid password reset details. Password must be 8-128 characters."));
+    }
+
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem(
+            title: "SQL Server connection is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+
+        int? userId = null;
+        await using (var cmd = new SqlCommand("SELECT UserId FROM dbo.Users WHERE Email = @Email AND IsActive = 1", connection, transaction))
+        {
+            cmd.Parameters.Add("@Email", System.Data.SqlDbType.NVarChar, 254).Value = email;
+            var result = await cmd.ExecuteScalarAsync(cancellationToken);
+            if (result is int id) userId = id;
+        }
+
+        if (!userId.HasValue)
+        {
+            return Results.BadRequest(new ErrorResponse("Invalid email or reset token."));
+        }
+
+        int? tokenId = null;
+        await using (var tokenCmd = new SqlCommand(
+            """
+            SELECT TokenId FROM dbo.PasswordResetTokens
+            WHERE UserId = @UserId AND Token = @Token AND IsUsed = 0 AND ExpiresAt > SYSUTCDATETIME()
+            """,
+            connection,
+            transaction))
+        {
+            tokenCmd.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId.Value;
+            tokenCmd.Parameters.Add("@Token", System.Data.SqlDbType.NVarChar, 100).Value = token;
+            var tResult = await tokenCmd.ExecuteScalarAsync(cancellationToken);
+            if (tResult is int tid) tokenId = tid;
+        }
+
+        if (!tokenId.HasValue)
+        {
+            return Results.BadRequest(new ErrorResponse("Invalid or expired password reset token."));
+        }
+
+        await using (var useTokenCmd = new SqlCommand(
+            "UPDATE dbo.PasswordResetTokens SET IsUsed = 1 WHERE TokenId = @TokenId",
+            connection,
+            transaction))
+        {
+            useTokenCmd.Parameters.Add("@TokenId", System.Data.SqlDbType.Int).Value = tokenId.Value;
+            await useTokenCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var passwordHash = Encoding.ASCII.GetBytes(DemoPasswordHasher.Hash(newPassword));
+        await using (var updatePwCmd = new SqlCommand(
+            "UPDATE dbo.Users SET PasswordHash = @PasswordHash WHERE UserId = @UserId",
+            connection,
+            transaction))
+        {
+            updatePwCmd.Parameters.Add("@PasswordHash", System.Data.SqlDbType.VarBinary, 256).Value = passwordHash;
+            updatePwCmd.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId.Value;
+            await updatePwCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new { message = "Password has been successfully reset." });
+    }
+    catch (SqlException exception)
+    {
+        logger.LogError(exception, "Reset password transaction failed.");
+        return Results.Problem(
+            title: "Could not reset password in the database.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
+.RequireRateLimiting("password-reset")
+.WithName("ResetPassword");
+
 app.Run();
 
 internal sealed record LoginRequest(string Email, string Password);
@@ -269,6 +439,8 @@ internal sealed record RegisterRequest(
     string? Role,
     string? GithubUrl,
     string? CompanyName);
+internal sealed record ForgotPasswordRequest(string? Email);
+internal sealed record ResetPasswordRequest(string? Email, string? Token, string? NewPassword);
 internal sealed record LoginResponse(int UserId, string Email, string FullName, string Role);
 internal sealed record ErrorResponse(string Message);
 internal sealed record DatabaseHealthResponse(string Status, string? Database);
