@@ -1,7 +1,5 @@
 # DevSpot — Tổng quan ứng dụng và rà soát giao diện
 
-> Tài liệu được tổng hợp từ mã nguồn Android hiện có và báo cáo LTDD Nhóm 10. Các giao diện được liệt kê ở đây là những layout XML đã có trong repository; sự hiện diện của layout **không đồng nghĩa** màn hình đã được nối điều hướng hoặc có chức năng chạy được.
-
 ## 1. Giới thiệu ứng dụng
 
 DevSpot (Location-based Creator Hub) là ứng dụng Android hướng đến việc kết nối sinh viên/nhà phát triển (Creator) với doanh nghiệp/người tuyển dụng (Recruiter) thông qua portfolio và bản đồ tương tác. Thay vì chỉ xem hồ sơ dạng danh sách, người dùng có thể khám phá Creator, dự án công nghệ và cơ hội quanh trường học hoặc khu vực quan tâm.
@@ -16,7 +14,7 @@ Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám ph
 
 ### Dùng chung
 
-- **Tài khoản:** chọn vai trò, đăng ký và đăng nhập (**Kết nối API**). Quên/đổi mật khẩu mới có giao diện, chưa gửi yêu cầu backend.
+- **Tài khoản:** chọn vai trò, đăng ký và đăng nhập (**Kết nối API**). Quên/đổi mật khẩu mới có giao diện.
 - **Radar và vị trí:** xem bản đồ OpenTopoMap cùng ghim mẫu; xác minh GPS mới và xem tọa độ trên thiết bị. Chọn Exact/Area/Hidden (**Lưu trên thiết bị**); vị trí chưa gửi lên server.
 - **Điều hướng:** sáu tab Radar, Khám phá/Creator, Tin báo, Đã lưu, Tin nhắn và Hồ sơ/Công ty; nội dung thay đổi theo vai trò.
 
@@ -35,19 +33,19 @@ Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám ph
 
 ## 3. Danh mục giao diện hiện có
 
-| Nhóm | Layout | Nội dung thể hiện trong giao diện |
-|---|---|---|
-| Khởi động/đăng nhập | `activity_splash.xml`, `activity_login.xml` | Splash DevSpot hiển thị ngắn trước khi mở đăng nhập; có liên kết “Quên mật khẩu?” và đăng ký. |
-| Đăng ký/khôi phục | `activity_role_selection.xml`, `activity_register_creator.xml`, `activity_register_recruiter.xml`, `activity_password_reset.xml` | Chọn Creator/Recruiter; form đăng ký hai vai trò và giao diện khôi phục mật khẩu. |
-| Creator | `fragment_creator_home.xml`, `fragment_creator_profile.xml`, `fragment_edit_profile.xml`, `fragment_drop_project_pin.xml` | Home/Radar, hồ sơ và kỹ năng, chỉnh sửa hồ sơ, form ghim dự án với tọa độ GPS và liên kết repo/demo. |
-| Recruiter/khám phá | `fragment_recruiter_home.xml`, `activity_creator_public_profile.xml`, `activity_company_profile.xml`, `bottom_sheet_filter_radar.xml`, `fragment_cluster_nodes.xml` | Radar khu vực, hồ sơ Creator công khai, trang công ty, lọc bán kính/công nghệ và xem cụm node. |
-| Dự án/đánh giá | `activity_project_detail.xml`, `activity_project_review.xml`, `item_pinned_project_card.xml` | Chi tiết dự án, liên kết GitHub/demo, thao tác thích/theo dõi/bình luận/lưu, gửi đánh giá repo và thẻ dự án. |
-| Tín hiệu/kết nối | `fragment_signal_stream.xml`, `fragment_inbox.xml`, `activity_chat_detail.xml`, `activity_interview_response.xml`, `item_signal_card.xml`, `item_inbox_chat.xml`, `item_chat_message_received.xml` | Dòng tín hiệu/lời mời, phản hồi lời mời, danh sách hộp thư, chat và các thẻ tin nhắn/tín hiệu. |
-| Lưu và điều hướng | `fragment_saved_bookmarks.xml`, `layout_bottom_navigation.xml` | Danh sách mục đã lưu; thanh điều hướng dùng chung gồm Radar, Khám phá/Creator, Tin báo, Đã lưu, Tin nhắn và Hồ sơ/Công ty. |
-| Phỏng vấn | `activity_interview_dispatch.xml`, `activity_interview_success.xml` | Form lời mời có lịch/địa điểm/đề xuất lương; màn hình xác nhận và trạng thái chờ phản hồi trong luồng xem trước. |
-| Hồ sơ vị trí/tài khoản | `fragment_geo_privacy.xml`, `fragment_system_settings.xml`, `activity_logout_confirm.xml` | Chế độ vị trí chính xác/khu vực/ẩn, cài đặt bảo mật-ngôn ngữ-thông báo và xác nhận đăng xuất. |
-| Trạng thái dùng chung | `activity_ui_state.xml` | Layout có vùng biểu thị tiến trình/thông báo và hai nút; hiện luồng dùng chung chỉ gán tiêu đề/nội dung, cả hai nút đều quay lại, chưa thực hiện thử lại tải dữ liệu. |
-| Placeholder | `activity_main.xml` | Layout mẫu “Hello World”; không phải màn hình chính theo sản phẩm. |
+| Nhóm                   | Layout                                                                                                                                                                                             | Nội dung thể hiện trong giao diện                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Khởi động/đăng nhập    | `activity_splash.xml`, `activity_login.xml`                                                                                                                                                        | Splash DevSpot hiển thị ngắn trước khi mở đăng nhập; có liên kết “Quên mật khẩu?” và đăng ký.                                                                         |
+| Đăng ký/khôi phục      | `activity_role_selection.xml`, `activity_register_creator.xml`, `activity_register_recruiter.xml`, `activity_password_reset.xml`                                                                   | Chọn Creator/Recruiter; form đăng ký hai vai trò và giao diện khôi phục mật khẩu.                                                                                     |
+| Creator                | `fragment_creator_home.xml`, `fragment_creator_profile.xml`, `fragment_edit_profile.xml`, `fragment_drop_project_pin.xml`                                                                          | Home/Radar, hồ sơ và kỹ năng, chỉnh sửa hồ sơ, form ghim dự án với tọa độ GPS và liên kết repo/demo.                                                                  |
+| Recruiter/khám phá     | `fragment_recruiter_home.xml`, `activity_creator_public_profile.xml`, `activity_company_profile.xml`, `bottom_sheet_filter_radar.xml`, `fragment_cluster_nodes.xml`                                | Radar khu vực, hồ sơ Creator công khai, trang công ty, lọc bán kính/công nghệ và xem cụm node.                                                                        |
+| Dự án/đánh giá         | `activity_project_detail.xml`, `activity_project_review.xml`, `item_pinned_project_card.xml`                                                                                                       | Chi tiết dự án, liên kết GitHub/demo, thao tác thích/theo dõi/bình luận/lưu, gửi đánh giá repo và thẻ dự án.                                                          |
+| Tín hiệu/kết nối       | `fragment_signal_stream.xml`, `fragment_inbox.xml`, `activity_chat_detail.xml`, `activity_interview_response.xml`, `item_signal_card.xml`, `item_inbox_chat.xml`, `item_chat_message_received.xml` | Dòng tín hiệu/lời mời, phản hồi lời mời, danh sách hộp thư, chat và các thẻ tin nhắn/tín hiệu.                                                                        |
+| Lưu và điều hướng      | `fragment_saved_bookmarks.xml`, `layout_bottom_navigation.xml`                                                                                                                                     | Danh sách mục đã lưu; thanh điều hướng dùng chung gồm Radar, Khám phá/Creator, Tin báo, Đã lưu, Tin nhắn và Hồ sơ/Công ty.                                            |
+| Phỏng vấn              | `activity_interview_dispatch.xml`, `activity_interview_success.xml`                                                                                                                                | Form lời mời có lịch/địa điểm/đề xuất lương; màn hình xác nhận và trạng thái chờ phản hồi trong luồng xem trước.                                                      |
+| Hồ sơ vị trí/tài khoản | `fragment_geo_privacy.xml`, `fragment_system_settings.xml`, `activity_logout_confirm.xml`                                                                                                          | Chế độ vị trí chính xác/khu vực/ẩn, cài đặt bảo mật-ngôn ngữ-thông báo và xác nhận đăng xuất.                                                                         |
+| Trạng thái dùng chung  | `activity_ui_state.xml`                                                                                                                                                                            | Layout có vùng biểu thị tiến trình/thông báo và hai nút; hiện luồng dùng chung chỉ gán tiêu đề/nội dung, cả hai nút đều quay lại, chưa thực hiện thử lại tải dữ liệu. |
+| Placeholder            | `activity_main.xml`                                                                                                                                                                                | Layout mẫu “Hello World”; không phải màn hình chính theo sản phẩm.                                                                                                    |
 
 ## 4. Cập nhật sau khi hoàn thiện các giao diện
 
@@ -93,11 +91,90 @@ Các test hiện có trong `app/src/test/` và `app/src/androidTest/` vẫn là 
 
 ## 7. Giới thiệu thành viên và phân công thuyết trình
 
-Phần giới thiệu dưới đây tập trung vào vai trò của từng thành viên trong buổi thuyết trình và nội dung họ phụ trách:
+Phần phân công dưới đây vừa dùng để chuẩn bị thuyết trình, vừa xác định đầu việc chính mà từng thành viên cần nắm rõ trước buổi demo.
 
-- **Quốc (Nhóm trưởng) — giới thiệu tổng quan và các phần chung:** mở đầu, giới thiệu mục tiêu DevSpot và vấn đề ứng dụng hướng đến; trình bày các chức năng dùng chung như tài khoản, Radar, vị trí và điều hướng; giới thiệu công nghệ, cấu trúc Android/backend, phạm vi tích hợp hiện tại và kết luận. Quốc cũng kết nối các phần trình bày để nội dung liền mạch.
+### 7.1. Quốc — Nhóm trưởng, tổng quan sản phẩm và hệ thống
 
-- **Sỹ — phụ trách trải nghiệm Creator:** giới thiệu nhu cầu của Creator và các chức năng dành cho vai trò này, gồm xây dựng/chỉnh sửa hồ sơ năng lực, chia sẻ dự án và liên kết repo/demo, ghim dự án trên Radar, lưu dự án và các tương tác liên quan. Khi trình bày, cần nêu rõ nội dung nào đang là dữ liệu mẫu hoặc chỉ lưu trên thiết bị.
+**Nhiệm vụ chính**
 
-- **Sơn — phụ trách trải nghiệm Recruiter:** giới thiệu cách Recruiter khám phá Creator trên Radar, tìm kiếm/lọc theo từ khóa, công nghệ và bán kính; xem hồ sơ ứng viên, thông tin công ty và luồng soạn lời mời phỏng vấn. Cần phân biệt các màn hình xem trước với thao tác hiện đã kết nối backend.
+- Mở đầu buổi thuyết trình, giới thiệu tên dự án, đối tượng người dùng và bài toán kết nối Creator–Recruiter theo vị trí địa lý.
+- Giải thích bối cảnh dự án: DevSpot là prototype, dùng dữ liệu mẫu ở các luồng chưa tích hợp backend và minh họa khu vực Đà Nẵng.
+- Trình bày các chức năng dùng chung, bao gồm chọn vai trò, đăng ký/đăng nhập, thanh điều hướng, trạng thái vị trí, quyền riêng tư và đăng xuất.
+- Giải thích luồng xác thực: Android gọi API đăng nhập/đăng ký, backend băm mật khẩu PBKDF2-SHA256, SQL Server lưu tài khoản và tạo hồ sơ tương ứng trong transaction.
+- Tóm tắt kiến trúc Android–ASP.NET Core–SQL Server, công nghệ chính và cách ứng dụng truy cập API trong môi trường emulator.
+- Tổng kết phạm vi đã hoàn thành, các luồng chưa hoàn thiện và hướng phát triển tiếp theo của sản phẩm.
 
+**Luồng demo phụ trách**
+
+1. Mở Splash và màn đăng nhập.
+2. Đăng ký hoặc đăng nhập với tài khoản demo; minh họa phân biệt hai vai trò.
+3. Mở Radar chung, kiểm tra quyền/vị trí và điều hướng giữa các tab.
+4. Mở Cài đặt/Quyền riêng tư để trình bày Exact/Area/Hidden và lưu trữ trên thiết bị.
+5. Kết luận phần đã kết nối API, phần chỉ lưu cục bộ và phần còn đang là xem trước.
+
+**Sản phẩm cần chuẩn bị**
+
+- Có sẵn tài khoản demo hoạt động, API và SQL Server đang chạy.
+- Nắm số lượng endpoint hiện tại: health check, đăng nhập và đăng ký.
+- Chuẩn bị câu trả lời cho câu hỏi về bảo mật phiên: app hiện chưa nhận token và dữ liệu phiên không được duy trì sau khi đóng ứng dụng.
+
+### 7.2. Sỹ — Trải nghiệm và luồng Creator
+
+**Nhiệm vụ chính**
+
+- Giới thiệu bối cảnh nhu cầu của Creator: xây dựng portfolio, giới thiệu kỹ năng, chia sẻ dự án và tăng khả năng được doanh nghiệp tìm thấy.
+- Trình bày màn Home/Radar của Creator: bản đồ ghim, ghim dự án, ghim Creator, nút Tin nhắn và Thông báo.
+- Demo luồng hồ sơ Creator: xem hồ sơ công khai, chỉnh sửa thông tin/kỹ năng và lưu thay đổi.
+- Mô tả luồng ghim dự án: nhập tên, mô tả, công nghệ, liên kết repo/demo và tọa độ; giải thích đây là giao diện xem trước, chưa lưu database.
+- Trình bày luồng khám phá/đã lưu: lưu dự án, like/follow/comment trong phiên xem trước và danh sách bookmark theo tài khoản trên thiết bị.
+- Phân biệt rõ dữ liệu thật, dữ liệu mẫu và dữ liệu chỉ lưu SharedPreferences trong từng màn.
+
+**Luồng demo phụ trách**
+
+1. Đăng nhập bằng vai trò Creator.
+2. Mở Radar, chạm ghim dự án hoặc ghim Creator để xem thông tin chi tiết.
+3. Mở Hồ sơ Creator, trình bày thông tin cá nhân, kỹ năng và thao tác chỉnh sửa.
+4. Mở form tạo ghim dự án và mô tả dữ liệu đã nhập nhưng chưa gửi lên backend.
+5. Trình bày mục Đã lưu, Like/Follow/Comment và luồng chat/tín hiệu ở trạng thái dữ liệu mẫu.
+6. Nhấn mạnh các giới hạn đồng bộ: dữ liệu chỉ tồn tại trên thiết bị hoặc trên phiên chạy ứng dụng.
+
+**Sản phẩm cần chuẩn bị**
+
+- Chọn sẵn một Creator đại diện và một dự án mẫu để demo nhất quán.
+- Chuẩn bị thông tin repo/demo, kỹ năng và mô tả dự án ngắn.
+- Nắm danh sách chức năng Creator chưa có endpoint để không mô tả sai là đã lưu hoặc gửi lên máy chủ.
+
+### 7.3. Sơn — Trải nghiệm và luồng Recruiter
+
+**Nhiệm vụ chính**
+
+- Giới thiệu nhu cầu của Recruiter: tìm ứng viên tiềm năng theo vị trí, công nghệ, kỹ năng và phạm vi khu vực.
+- Trình bày Radar của Recruiter: ghim Creator mẫu, truy cập hồ sơ ứng viên và các lối tắt Tin nhắn/Thông báo.
+- Demo chức năng lọc theo từ khóa, công nghệ và bán kính; giải thích kết quả hiện tại đang dùng dữ liệu mẫu thay vì truy vấn API.
+- Trình bày hồ sơ công khai của Creator, danh sách hồ sơ đã lưu và luồng lưu/bỏ lưu theo tài khoản thiết bị.
+- Mô tả hồ sơ công ty, thao tác chỉnh sửa và giới hạn lưu trữ cục bộ.
+- Demo luồng soạn lời mời phỏng vấn: lịch, địa điểm, mức lương đề xuất, xác nhận và trạng thái chờ phản hồi.
+- Phân biệt rõ màn xem trước với các thao tác đã được kết nối backend.
+
+**Luồng demo phụ trách**
+
+1. Đăng nhập bằng vai trò Recruiter.
+2. Mở Radar và tìm/lọc Creator bằng công nghệ hoặc bán kính.
+3. Chọn một hồ sơ Creator để xem kỹ năng, dự án và lối tắt liên hệ.
+4. Lưu/bỏ lưu hồ sơ, sau đó mở lại danh sách mục đã lưu.
+5. Mở hồ sơ công ty và so sánh dữ liệu hiển thị với dữ liệu mới chỉnh sửa.
+6. Soạn lời mời phỏng vấn, chuyển tới màn xác nhận và giải thích yêu cầu gửi backend chưa được triển khai.
+
+**Sản phẩm cần chuẩn bị**
+
+- Chọn trước hồ sơ Creator và công ty dùng để demo.
+- Chuẩn bị dữ liệu lọc có kết quả minh họa rõ.
+- Nắm luồng phản hồi và danh sách tin nhắn/tín hiệu: hiện chỉ là dữ liệu xem trước, chưa có lưu trữ hai chiều.
+
+### 7.4. Cách phối hợp trong buổi thuyết trình
+
+- **Quốc** trình bày tổng quan và khép lại, gọi luồng đăng nhập khi bắt đầu phần demo.
+- **Sỹ** chuyển sang vai trò Creator sau phần xác thực chung.
+- **Sơn** chuyển sang vai trò Recruiter sau phần Creator để cho thấy hai chiều của hệ sinh thái.
+- Ba thành viên thống nhất thuật ngữ: `đã kết nối API`, `lưu trên thiết bị`, `dữ liệu mẫu` và `xem trước`.
+- Khi gặp câu hỏi ngoài phạm vi đề tài, trả lời giới hạn hiện trạng thay vì khẳng định tính năng chưa triển khai đã hoạt động.
