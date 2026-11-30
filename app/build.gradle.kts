@@ -10,14 +10,15 @@ android {
 
     defaultConfig {
         applicationId = "com.example.devspot"
-        minSdk = 37
+        // Keep the app installable on commonly used Android versions.
+        minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
-            .orElse("http://127.0.0.1:5080/")
+            .orElse("http://10.0.2.2:5080/")
             .get()
             .let { url -> if (url.endsWith("/")) url else "$url/" }
         buildConfigField(
