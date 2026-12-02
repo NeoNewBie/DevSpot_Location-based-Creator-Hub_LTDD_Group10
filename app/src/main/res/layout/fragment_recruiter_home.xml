@@ -135,11 +135,36 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tvLocationStatus" />
 
+    <!-- NÚT ĐỊNH VỊ VỊ TRÍ HIỆN TẠI (Google Maps Style My Location Button) -->
+    <LinearLayout
+        android:id="@+id/btnMyLocation"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="12dp"
+        android:background="#E61A1A24"
+        android:clickable="true"
+        android:contentDescription="Định vị vị trí hiện tại"
+        android:elevation="6dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toTopOf="@id/bottomControlPanel"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:contentDescription="Icon Định vị"
+            android:src="@android:drawable/ic_menu_mylocation"
+            android:tint="#00FF66" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/tvMapAttribution"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
+        android:layout_marginStart="8dp"
         android:layout_marginBottom="8dp"
         android:background="#CC1A1A24"
         android:paddingHorizontal="8dp"
@@ -148,7 +173,7 @@
         android:textColor="#FFFFFF"
         android:textSize="10sp"
         app:layout_constraintBottom_toTopOf="@id/bottomControlPanel"
-        app:layout_constraintEnd_toEndOf="parent" />
+        app:layout_constraintStart_toStartOf="parent" />
 
     <!-- 3. KHUNG ĐIỀU KHIỂN BÊN DƯỚI (Bottom Dashboard Panel) -->
     <LinearLayout

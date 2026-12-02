@@ -40,6 +40,17 @@ data class LoginResponse(
     val role: String
 )
 
+data class CreatorDto(
+    val userId: Int,
+    val fullName: String,
+    val headline: String? = null,
+    val school: String? = null,
+    val location: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val skills: String? = null
+)
+
 data class ProjectDto(
     val projectId: Int,
     val creatorId: Int,
@@ -93,7 +104,9 @@ data class MessageDto(
     val receiverId: Int,
     val content: String,
     val isRead: Boolean,
-    val sentAt: String? = null
+    val sentAt: String? = null,
+    val senderName: String? = null,
+    val receiverName: String? = null
 )
 
 data class SendMessageRequest(
@@ -142,6 +155,9 @@ interface DevSpotApi {
     @POST("api/auth/reset-password")
     suspend fun resetPassword(@Body request: ResetPasswordRequest): Response<Any>
 
+    @GET("api/creators")
+    suspend fun getCreators(): Response<List<CreatorDto>>
+
     @GET("api/projects")
     suspend fun getAllProjects(): Response<List<ProjectDto>>
 
@@ -162,6 +178,12 @@ interface DevSpotApi {
 
     @GET("api/messages/{userId}")
     suspend fun getUserMessages(@Path("userId") userId: Int): Response<List<MessageDto>>
+
+    @POST("api/messages/{userId}/read")
+    suspend fun markMessagesRead(
+        @Path("userId") userId: Int,
+        @Query("senderId") senderId: Int
+    ): Response<Any>
 
     @POST("api/messages")
     suspend fun sendMessage(@Body request: SendMessageRequest): Response<MessageDto>

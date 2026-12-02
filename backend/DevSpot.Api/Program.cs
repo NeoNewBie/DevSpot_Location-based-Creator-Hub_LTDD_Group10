@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.ComponentModel.DataAnnotations;
+using System.Net;
+using System.Net.Mail;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.SqlClient;
 
@@ -17,6 +19,12 @@ builder.Services.AddRateLimiter(options =>
     {
         limiter.PermitLimit = 3;
         limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter("password-reset", limiter =>
+    {
+        limiter.PermitLimit = 3;
+        limiter.Window = TimeSpan.FromMinutes(15);
         limiter.QueueLimit = 0;
     });
 });
@@ -259,6 +267,267 @@ app.MapPost("/api/auth/register", async (
 .RequireRateLimiting("register")
 .WithName("Register");
 
+app.MapPost("/api/auth/forgot-password", async (
+    ForgotPasswordRequest request,
+    IConfiguration configuration,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    var email = request.Email?.Trim().ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(email) ||
+        email.Length > 254 ||
+        !new EmailAddressAttribute().IsValid(email))
+    {
+        return Results.BadRequest(new ErrorResponse("A valid email address is required."));
+    }
+
+    var smtpHost = configuration["Email:SmtpHost"];
+    var fromAddress = configuration["Email:FromAddress"];
+    if (string.IsNullOrWhiteSpace(smtpHost) || string.IsNullOrWhiteSpace(fromAddress))
+    {
+        return Results.Problem(
+            title: "Password-reset email is not configured on the server.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem(
+            title: "SQL Server connection is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    try
+    {
+        int? userId;
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var findUser = new SqlCommand(
+                "SELECT UserId FROM dbo.Users WHERE LOWER(Email) = @Email AND IsActive = 1",
+                connection);
+            findUser.Parameters.Add("@Email", System.Data.SqlDbType.NVarChar, 254).Value = email;
+            var result = await findUser.ExecuteScalarAsync(cancellationToken);
+            userId = result is int id ? id : null;
+        }
+
+        if (userId is null)
+        {
+            return Results.Ok(new { message = "If the account exists, password-reset instructions have been sent." });
+        }
+
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        var expiresAt = DateTime.UtcNow.AddMinutes(30);
+
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var saveToken = new SqlCommand(
+                """
+                MERGE dbo.UserPasswordResetTokens AS target
+                USING (SELECT @UserId AS UserId) AS source
+                ON target.UserId = source.UserId
+                WHEN MATCHED THEN
+                    UPDATE SET TokenHash = @TokenHash, ExpiresAt = @ExpiresAt, CreatedAt = SYSUTCDATETIME()
+                WHEN NOT MATCHED THEN
+                    INSERT (UserId, TokenHash, ExpiresAt) VALUES (@UserId, @TokenHash, @ExpiresAt);
+                """,
+                connection);
+            saveToken.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId.Value;
+            saveToken.Parameters.Add("@TokenHash", System.Data.SqlDbType.Binary, 32).Value = tokenHash;
+            saveToken.Parameters.Add("@ExpiresAt", System.Data.SqlDbType.DateTime2).Value = expiresAt;
+            await saveToken.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var port = int.TryParse(configuration["Email:SmtpPort"], out var configuredPort)
+            ? configuredPort
+            : 587;
+        var enableSsl = !bool.TryParse(configuration["Email:EnableSsl"], out var configuredSsl) || configuredSsl;
+        using var client = new SmtpClient(smtpHost, port)
+        {
+            EnableSsl = enableSsl,
+            Timeout = 15000
+        };
+        var smtpUser = configuration["Email:SmtpUser"];
+        var smtpPassword = configuration["Email:SmtpPassword"];
+        if (!string.IsNullOrWhiteSpace(smtpUser))
+        {
+            client.Credentials = new NetworkCredential(smtpUser, smtpPassword);
+        }
+
+        using var message = new MailMessage
+        {
+            From = new MailAddress(fromAddress, configuration["Email:FromName"] ?? "DevSpot"),
+            Subject = "Đặt lại mật khẩu DevSpot",
+            Body = $"Mã đặt lại mật khẩu của bạn là:\n\n{token}\n\nMã hết hạn sau 30 phút. Nếu bạn không yêu cầu, hãy bỏ qua email này.",
+            IsBodyHtml = false
+        };
+        message.To.Add(email);
+        await client.SendMailAsync(message);
+
+        return Results.Ok(new { message = "If the account exists, password-reset instructions have been sent." });
+    }
+    catch (SqlException exception)
+    {
+        logger.LogError(exception, "Password-reset token persistence failed.");
+        return Results.Problem(
+            title: "Could not prepare password reset.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (SmtpException exception)
+    {
+        logger.LogError(exception, "Password-reset email delivery failed.");
+        return Results.Problem(
+            title: "Could not send password-reset email. Check the email server settings.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
+.RequireRateLimiting("password-reset")
+.WithName("ForgotPassword");
+
+app.MapPost("/api/auth/reset-password", async (
+    ResetPasswordRequest request,
+    IConfiguration configuration,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    var email = request.Email?.Trim().ToLowerInvariant();
+    var token = request.Token?.Trim();
+    var newPassword = request.NewPassword;
+    if (string.IsNullOrWhiteSpace(email) ||
+        !new EmailAddressAttribute().IsValid(email) ||
+        string.IsNullOrWhiteSpace(token) ||
+        string.IsNullOrEmpty(newPassword) ||
+        newPassword.Length is < 8 or > 128)
+    {
+        return Results.BadRequest(new ErrorResponse("Email, reset code, and a password of 8–128 characters are required."));
+    }
+
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem(
+            title: "SQL Server connection is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+    var passwordHash = Encoding.ASCII.GetBytes(DemoPasswordHasher.Hash(newPassword));
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var updatePassword = new SqlCommand(
+            """
+            UPDATE u
+            SET PasswordHash = @PasswordHash
+            FROM dbo.Users AS u
+            INNER JOIN dbo.UserPasswordResetTokens AS t ON t.UserId = u.UserId
+            WHERE LOWER(u.Email) = @Email
+              AND u.IsActive = 1
+              AND t.TokenHash = @TokenHash
+              AND t.ExpiresAt > SYSUTCDATETIME()
+            """,
+            connection,
+            (SqlTransaction)transaction);
+        updatePassword.Parameters.Add("@PasswordHash", System.Data.SqlDbType.VarBinary, 256).Value = passwordHash;
+        updatePassword.Parameters.Add("@Email", System.Data.SqlDbType.NVarChar, 254).Value = email;
+        updatePassword.Parameters.Add("@TokenHash", System.Data.SqlDbType.Binary, 32).Value = tokenHash;
+        var rowsUpdated = await updatePassword.ExecuteNonQueryAsync(cancellationToken);
+        if (rowsUpdated == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return Results.BadRequest(new ErrorResponse("The reset code is invalid or expired."));
+        }
+
+        await using var deleteToken = new SqlCommand(
+            "DELETE FROM dbo.UserPasswordResetTokens WHERE TokenHash = @TokenHash",
+            connection,
+            (SqlTransaction)transaction);
+        deleteToken.Parameters.Add("@TokenHash", System.Data.SqlDbType.Binary, 32).Value = tokenHash;
+        await deleteToken.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new { message = "Password updated successfully." });
+    }
+    catch (SqlException exception)
+    {
+        logger.LogError(exception, "Password-reset transaction failed.");
+        return Results.Problem(
+            title: "Could not update the password.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
+.RequireRateLimiting("password-reset")
+.WithName("ResetPassword");
+
+app.MapGet("/api/creators", async (
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem("Database not configured.", statusCode: 503);
+    }
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new SqlCommand(
+            """
+            SELECT u.UserId, u.FullName, cp.Headline, cp.School, cp.Location,
+                   CASE WHEN cp.LocationPrivacy = 'Area'
+                        THEN CAST(ROUND(cp.Latitude, 2) AS DECIMAL(9,6))
+                        ELSE cp.Latitude END AS Latitude,
+                   CASE WHEN cp.LocationPrivacy = 'Area'
+                        THEN CAST(ROUND(cp.Longitude, 2) AS DECIMAL(9,6))
+                        ELSE cp.Longitude END AS Longitude,
+                   skills.SkillNames
+            FROM dbo.Users AS u
+            INNER JOIN dbo.CreatorProfiles AS cp ON cp.UserId = u.UserId
+            OUTER APPLY (
+                SELECT STRING_AGG(s.SkillName, N', ') AS SkillNames
+                FROM dbo.CreatorSkills AS cs
+                INNER JOIN dbo.Skills AS s ON s.SkillId = cs.SkillId
+                WHERE cs.CreatorId = u.UserId
+            ) AS skills
+            WHERE u.IsActive = 1
+              AND cp.LocationPrivacy <> 'Hidden'
+              AND cp.Latitude IS NOT NULL
+              AND cp.Longitude IS NOT NULL
+            ORDER BY u.FullName
+            """,
+            connection);
+        var creators = new List<CreatorDto>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            creators.Add(new CreatorDto(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetDecimal(5),
+                reader.IsDBNull(6) ? null : reader.GetDecimal(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7)));
+        }
+
+        return Results.Ok(creators);
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not retrieve creators.", statusCode: 503);
+    }
+}).WithName("GetMapCreators");
+
 app.MapGet("/api/messages/{userId:int}", async (
     int userId,
     IConfiguration configuration,
@@ -273,10 +542,13 @@ app.MapGet("/api/messages/{userId:int}", async (
         await connection.OpenAsync(cancellationToken);
         await using var command = new SqlCommand(
             """
-            SELECT MessageId, SenderId, ReceiverId, Content, IsRead, SentAt
-            FROM dbo.Messages
-            WHERE SenderId = @UserId OR ReceiverId = @UserId
-            ORDER BY SentAt DESC
+            SELECT m.MessageId, m.SenderId, m.ReceiverId, m.Content, m.IsRead, m.SentAt,
+                   sender.FullName, receiver.FullName
+            FROM dbo.Messages AS m
+            INNER JOIN dbo.Users AS sender ON sender.UserId = m.SenderId
+            INNER JOIN dbo.Users AS receiver ON receiver.UserId = m.ReceiverId
+            WHERE m.SenderId = @UserId OR m.ReceiverId = @UserId
+            ORDER BY m.SentAt DESC
             """,
             connection);
         command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId;
@@ -291,7 +563,9 @@ app.MapGet("/api/messages/{userId:int}", async (
                 reader.GetInt32(2),
                 reader.GetString(3),
                 reader.GetBoolean(4),
-                reader.GetDateTime(5)
+                reader.GetDateTime(5),
+                reader.GetString(6),
+                reader.GetString(7)
             ));
         }
         return Results.Ok(messages);
@@ -301,6 +575,41 @@ app.MapGet("/api/messages/{userId:int}", async (
         return Results.Problem("Could not retrieve messages.", statusCode: 503);
     }
 }).WithName("GetUserMessages");
+
+app.MapPost("/api/messages/{userId:int}/read", async (
+    int userId,
+    int senderId,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    if (userId <= 0 || senderId <= 0)
+    {
+        return Results.BadRequest(new ErrorResponse("Valid user and sender IDs are required."));
+    }
+
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem("Database not configured.", statusCode: 503);
+    }
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new SqlCommand(
+            "UPDATE dbo.Messages SET IsRead = 1 WHERE ReceiverId = @UserId AND SenderId = @SenderId AND IsRead = 0",
+            connection);
+        command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId;
+        command.Parameters.Add("@SenderId", System.Data.SqlDbType.Int).Value = senderId;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return Results.Ok(new { message = "Messages marked as read." });
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not update message read status.", statusCode: 503);
+    }
+}).WithName("MarkMessagesRead");
 
 app.MapPost("/api/messages", async (
     SendMessageRequest request,
@@ -827,6 +1136,15 @@ internal sealed record RegisterRequest(
     string? CompanyName);
 internal sealed record ForgotPasswordRequest(string? Email);
 internal sealed record ResetPasswordRequest(string? Email, string? Token, string? NewPassword);
+internal sealed record CreatorDto(
+    int UserId,
+    string FullName,
+    string? Headline,
+    string? School,
+    string? Location,
+    decimal? Latitude,
+    decimal? Longitude,
+    string? Skills);
 internal sealed record ProjectDto(
     int ProjectId,
     int CreatorId,
@@ -868,7 +1186,15 @@ internal sealed record UpdateProjectRequest(
     decimal? Longitude,
     string? LocationPrivacy,
     string? Status);
-internal sealed record MessageDto(long MessageId, int SenderId, int ReceiverId, string Content, bool IsRead, DateTime SentAt);
+internal sealed record MessageDto(
+    long MessageId,
+    int SenderId,
+    int ReceiverId,
+    string Content,
+    bool IsRead,
+    DateTime SentAt,
+    string? SenderName = null,
+    string? ReceiverName = null);
 internal sealed record SendMessageRequest(int SenderId, int ReceiverId, string Content);
 internal sealed record InterviewDto(int InvitationId, int RecruiterId, int CreatorId, int? ProjectId, DateTime? ScheduledAt, string? Location, string? SalaryOffer, string? Note, string Status, DateTime CreatedAt);
 internal sealed record CreateInterviewRequest(int RecruiterId, int CreatorId, int? ProjectId, DateTime? ScheduledAt, string? Location, string? SalaryOffer, string? Note);

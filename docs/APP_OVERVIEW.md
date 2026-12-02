@@ -8,7 +8,7 @@ DevSpot (Location-based Creator Hub) là ứng dụng Android hướng đến vi
 
 Creator xây dựng hồ sơ năng lực, chia sẻ liên kết repo/demo và định vị dự án trên Radar; Recruiter tìm kiếm ứng viên theo vị trí, công nghệ và bán kính, xem hồ sơ/dự án rồi chủ động kết nối. Sản phẩm tập trung vào hệ sinh thái sinh viên và doanh nghiệp công nghệ địa phương, với Đà Nẵng là khu vực minh họa trong dữ liệu mẫu.
 
-Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám phá theo không gian và kết nối hai vai trò. Like, Comment, Follow, Bookmark và Message là các chức năng xã hội bổ trợ. Talent Matching/AI là định hướng mở rộng, chưa phải chức năng được triển khai trong ứng dụng hiện tại. DevSpot hiện là prototype: ngoài đăng nhập và đăng ký, phần lớn nội dung và tương tác vẫn dùng dữ liệu mẫu hoặc chỉ lưu trên thiết bị.
+Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám phá theo không gian và kết nối hai vai trò. Backend hiện phục vụ tài khoản, khôi phục mật khẩu, bản đồ Creator/dự án, dự án cá nhân, hộp thư, chat và lời mời phỏng vấn. Like, Comment, Follow, Bookmark và tin báo vẫn là chức năng xem trước hoặc lưu cục bộ; Talent Matching/AI chưa được triển khai.
 
 ## 2. Các chức năng chính
 
@@ -16,22 +16,22 @@ Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám ph
 
 ### Dùng chung
 
-- **Tài khoản:** chọn vai trò, đăng ký và đăng nhập (**Kết nối API**). Quên/đổi mật khẩu mới có giao diện, chưa gửi yêu cầu backend.
-- **Radar và vị trí:** xem bản đồ OpenTopoMap cùng ghim mẫu; xác minh GPS mới và xem tọa độ trên thiết bị. Chọn Exact/Area/Hidden (**Lưu trên thiết bị**); vị trí chưa gửi lên server.
+- **Tài khoản:** chọn vai trò, đăng ký/đăng nhập và khôi phục mật khẩu bằng mã gửi email (**Kết nối API**). API mất kết nối sẽ báo lỗi thay vì tạo phiên offline giả.
+- **Radar và vị trí:** bản đồ OpenStreetMap hiển thị Creator/dự án từ API. Vị trí lấy GPS khi có quyền hoặc có thể điều chỉnh bằng tọa độ/nhấn giữ bản đồ. Chọn Exact/Area/Hidden (**Lưu trên thiết bị**).
 - **Điều hướng:** sáu tab Radar, Khám phá/Creator, Tin báo, Đã lưu, Tin nhắn và Hồ sơ/Công ty; nội dung thay đổi theo vai trò.
 
 ### Creator
 
-- Xem và chỉnh sửa hồ sơ cá nhân (**Lưu trên thiết bị**); hồ sơ Creator công khai và các dự án hiển thị là **Xem trước**.
-- Tạo ghim dự án và nhập thông tin repo/demo (**Xem trước**, chưa lưu database); xem cụm trường/cộng đồng mẫu.
+- Xem và chỉnh sửa hồ sơ cá nhân (**Lưu trên thiết bị**); dự án cá nhân được tạo, tải từ API và hiển thị trên Radar nếu có tọa độ và không đặt chế độ ẩn.
+- Xem cụm trường/cộng đồng mẫu.
 - Lưu dự án (**Lưu trên thiết bị**). Like, Follow, Comment và đánh giá dự án hiện là **Xem trước**.
-- Xem hộp thư, chat, tin báo và lời mời phỏng vấn (**Xem trước**); tin nhắn/phản hồi chưa gửi backend.
+- Hộp thư, tìm kiếm/lọc chưa đọc-phỏng vấn-offer, chat và phản hồi lời mời dùng API. Tin báo vẫn là dữ liệu mẫu.
 
 ### Recruiter
 
-- Xem Radar với Creator mẫu; tìm kiếm và lọc theo từ khóa/công nghệ/bán kính (**Xem trước**, chưa truy vấn API).
+- Xem Radar Creator/dự án tải từ API và tìm kiếm theo tên/nội dung trên bản đồ; bộ lọc bán kính/công nghệ vẫn là **Xem trước**.
 - Xem hồ sơ Creator và lưu/bỏ lưu hồ sơ (**Lưu trên thiết bị**); thông tin công ty hiển thị là dữ liệu mẫu, chỉnh sửa chỉ lưu cục bộ.
-- Soạn lời mời phỏng vấn và xem màn hình xác nhận (**Xem trước**, chưa gửi ứng viên); hộp thư và tin báo cũng dùng dữ liệu mẫu.
+- Gửi lời mời phỏng vấn và theo dõi trạng thái bằng API; hộp thư/chat đọc dữ liệu từ backend. Tin báo vẫn là dữ liệu mẫu.
 
 ## 3. Danh mục giao diện hiện có
 
@@ -54,28 +54,27 @@ Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám ph
 ### Luồng đã được nối ở mức giao diện
 
 - Splash → đăng nhập; đăng ký đi qua bước chọn vai trò rồi mở form Creator/Recruiter. Hai form gọi `POST /api/auth/register`; đăng ký thành công mở Home theo vai trò, lỗi được hiển thị ngay trên form.
-- Hai Home có bản đồ OSMDroid và dữ liệu ghim mẫu. App có thể dùng vị trí tham khảo gần đây hoặc Đà Nẵng; thao tác xác minh yêu cầu vị trí mới từ thiết bị, hiển thị tọa độ/độ chính xác cục bộ.
+- Hai Home có bản đồ OSMDroid, ghim tải từ API, trạng thái kết nối rõ ràng và tìm kiếm. Khi GPS chưa có vị trí, bản đồ không đánh dấu tọa độ mặc định là vị trí người dùng; nhấn giữ bản đồ để đặt vị trí thủ công.
 - Sáu tab chính dùng cùng một thanh điều hướng cho cả hai vai trò; tab Hồ sơ mở Creator Profile hoặc Company Profile theo vai trò. Tab đang mở được tô màu nhất quán.
 - Màn Quyền riêng tư hỗ trợ Exact/Area/Hidden, nút bỏ chọn và mặc định ẩn nếu áp dụng khi không có lựa chọn. Cấu hình lưu trong SharedPreferences theo email, chưa đồng bộ với SQL Server.
 - Chỉnh sửa hồ sơ Creator/Company và các mục đã lưu được ghi cục bộ vào SharedPreferences theo email; chúng tồn tại trên thiết bị nhưng không đồng bộ lên API. Tương tác Like/Follow trên chi tiết dự án và nội dung chat/tín hiệu khác chỉ là trạng thái mẫu trong giao diện/phiên chạy.
-- Các luồng tạo ghim, lọc Radar, chi tiết dự án, thao tác Like/Follow/Comment/Bookmark, đánh giá repo, lời mời phỏng vấn và phản hồi lời mời.
-- Có giao diện khôi phục mật khẩu, trạng thái dùng chung, chat mẫu, xác nhận đăng xuất và kiểm tra một số trường bắt buộc. Giao diện trạng thái dùng chung chỉ hiển thị nội dung được truyền vào và quay lại; chưa có cơ chế thử lại tải dữ liệu.
+- Các luồng tạo/xem dự án, lọc tìm kiếm trên bản đồ, lời mời/phản hồi phỏng vấn và hộp thư/chat có tải dữ liệu và trạng thái lỗi/rỗng từ API. Like/Follow/Comment/Bookmark và đánh giá repo vẫn là xem trước hoặc lưu cục bộ.
+- Khôi phục mật khẩu gọi API gửi mã xác minh qua SMTP; cần cấu hình SMTP ở backend. Các màn có hiệu ứng chuyển cảnh; đăng nhập và tải dữ liệu bất đồng bộ có trạng thái chờ.
 
 ### Còn lại
 
-- **Xử lý lỗi tải bản đồ:** hiện đã có trạng thái quyền/GPS và vị trí dự phòng; chưa có nhận biết lỗi tải tile/mất mạng để tự hiển thị và thử lại trạng thái lỗi.
-- **Trạng thái danh sách theo dữ liệu thật:** mẫu hộp thư/tín hiệu/đã lưu đang dùng dữ liệu minh họa; cần nối trạng thái rỗng/lỗi của từng danh sách khi tích hợp API.
-- **Backend và lưu trữ:** Android đăng nhập và đăng ký qua API ASP.NET Core; API xác thực bằng PBKDF2 và tạo Users cùng CreatorProfiles hoặc Companies/RecruiterProfiles trong SQL transaction. Reset mật khẩu, tạo ghim, lọc, đánh giá, bookmark/follow/like/comment, lời mời và tin nhắn chưa được lưu vào database.
-- **SQL Server:** [`database/DevSpot_CreatorHub.sql`](../database/DevSpot_CreatorHub.sql) tạo schema Creator/Project/Map và dữ liệu mẫu. Tài khoản demo dùng chung mật khẩu `DevSpotDemo@2026!`, lưu dạng PBKDF2-SHA256. API và cách chạy được hướng dẫn trong [`backend/DevSpot.Api`](../backend/DevSpot.Api) và README.
+- **Xử lý tile bản đồ:** cần mạng để tải tile; khi mất mạng bản đồ có thể dùng cache OSMDroid nhưng chưa có nút thử tải tile riêng.
+- **Backend và lưu trữ:** API ASP.NET Core xử lý tài khoản, reset mật khẩu qua SMTP, Creator/dự án, tin nhắn/đọc tin và lời mời/phản hồi. Like, đánh giá, bookmark/follow/comment, hồ sơ chỉnh sửa và quyền riêng tư chưa đồng bộ database.
+- **SQL Server:** [`database/DevSpot_CreatorHub.sql`](../database/DevSpot_CreatorHub.sql) tạo schema Creator/Project/Map và dữ liệu mẫu, gồm bảng reset mật khẩu. API và cách chạy được hướng dẫn trong [`backend/DevSpot.Api`](../backend/DevSpot.Api) và README.
 
 ## 5. Công nghệ và cấu trúc dự án
 
 - **Nền tảng/UI:** Android, Kotlin, layout XML, ViewBinding được bật trong `app/build.gradle.kts`.
 - **Thành phần hiện có:** AndroidX Activity/AppCompat/Core, ConstraintLayout và Material Components.
 - **Thư viện khai báo:** Retrofit + Gson, OkHttp logging interceptor, Coroutines, Glide, ViewModel, LiveData và RecyclerView.
-- **Bản đồ:** OSMDroid; hai màn hình Radar khai báo MapView và cấu hình điểm gần nhất/dự phòng.
-- **Cấu trúc Android:** `app/src/main/java/com/example/devspot/view/MainActivity.kt` là Activity launcher, giữ điều hướng, xử lý biểu mẫu, trạng thái và dữ liệu mẫu. Các màn được đổi bằng cách nạp layout qua `setContentView`; tên `fragment_*.xml` chỉ là quy ước tên file, không phải Android Fragment. `app/src/main/res/layout/` chứa layout và `app/src/main/AndroidManifest.xml` khai báo quyền mạng/vị trí cùng cấu hình ứng dụng.
-- **API client:** `app/src/main/java/com/example/devspot/data/DevSpotApi.kt` khai báo đăng nhập/đăng ký; `DevSpotApiClient.kt` khởi tạo Retrofit. URL lấy từ Gradle property `devspotApiBaseUrl`, mặc định `http://127.0.0.1:5080/`.
+- **Bản đồ:** OSMDroid; hai màn Radar hiển thị Creator/dự án có tọa độ từ API. Vị trí GPS hoặc thủ công được dùng làm tâm bản đồ; tọa độ mặc định chỉ là tâm nhìn khi chưa xác định vị trí, không được đánh dấu như vị trí người dùng.
+- **Cấu trúc Android:** `app/src/main/java/com/example/devspot/view/MainActivity.kt` là Activity launcher, giữ điều hướng và luồng biểu mẫu/dữ liệu. Các màn được đổi bằng `setContentView`; tên `fragment_*.xml` chỉ là quy ước file. `app/src/main/res/layout/` chứa layout và `app/src/main/AndroidManifest.xml` khai báo quyền mạng/vị trí.
+- **API client:** `app/src/main/java/com/example/devspot/data/DevSpotApi.kt` khai báo các endpoint tài khoản, bản đồ, dự án, chat và phỏng vấn; `DevSpotApiClient.kt` khởi tạo Retrofit. URL lấy từ Gradle property `devspotApiBaseUrl`, mặc định emulator `http://10.0.2.2:5080/`.
 - **Backend:** `backend/DevSpot.Api/Program.cs` là ASP.NET Core minimal API, dùng .NET 10 và `Microsoft.Data.SqlClient`; cấu hình kết nối SQL Server chỉ nằm ở backend. Hướng dẫn chạy và cấu hình môi trường phát triển nằm trong `README.md`.
 - **Dữ liệu:** `database/DevSpot_CreatorHub.sql` tạo cơ sở dữ liệu `DevSpotCreatorHub`, schema và dữ liệu demo. Script có các bảng tài khoản/hồ sơ, công ty, dự án/kỹ năng, tương tác xã hội, tin nhắn, lời mời phỏng vấn, đánh giá và thông báo.
 - **Yêu cầu build Android hiện tại:** `compileSdk`, `targetSdk` và `minSdk` đều là API 37; Gradle daemon được cấu hình dùng JDK 21. `gradle.properties` còn chứa đường dẫn JDK tuyệt đối của một máy Windows, nên cần điều chỉnh nếu build trên máy khác.
@@ -83,11 +82,11 @@ Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám ph
 
 ## 6. Phạm vi tích hợp và xác minh
 
-Backend hiện có ba endpoint: `GET /api/health/db`, `POST /api/auth/login` và `POST /api/auth/register`. Đăng nhập kiểm tra mật khẩu PBKDF2-SHA256; đăng ký tạo tài khoản và hồ sơ Creator hoặc Recruiter trong cùng SQL transaction. Login và register lần lượt giới hạn 5 và 3 yêu cầu mỗi phút. Client không nhận token/session từ backend; trạng thái đăng nhập chỉ giữ trong bộ nhớ của Activity và bị mất khi tiến trình ứng dụng kết thúc.
+Backend có endpoint cho health check, tài khoản, reset mật khẩu, Creator/dự án, tin nhắn và lời mời phỏng vấn. Đăng nhập kiểm tra PBKDF2-SHA256; đăng ký tạo tài khoản và hồ sơ Creator hoặc Recruiter trong cùng SQL transaction. Reset password dùng mã ngẫu nhiên một lần, hash SHA-256 trong SQL, hết hạn sau 30 phút và gửi qua SMTP cấu hình ở backend. Login/register/reset có rate limit. Client chưa nhận token/session; phiên đăng nhập hiện chỉ giữ trong bộ nhớ Activity.
 
-Schema SQL đã có các bảng cho nhiều luồng sản phẩm, nhưng hiện chưa có API đọc/ghi các dự án, ghim, hồ sơ, like, follow, comment, bookmark, chat, đánh giá, lời mời, thông báo hoặc quyền riêng tư. Bản đồ, hồ sơ công khai, hộp thư và tín hiệu trong app vì vậy dùng dữ liệu mẫu; không được hiểu là dữ liệu từ database demo. Đăng ký tài khoản mới và đăng nhập là các luồng hiện kết nối backend.
+Schema SQL lưu dự án, Creator, tin nhắn, lời mời và mã reset. App yêu cầu API và SQL Server đang chạy; URL mặc định Android chỉ phù hợp emulator, còn thiết bị thật cần build với URL API trên mạng có thể truy cập. Email reset cần cấu hình SMTP. Like, follow, bình luận, đánh giá, thông báo, chỉnh sửa hồ sơ và quyền riêng tư chưa được đồng bộ database.
 
-Build cần API 37 SDK/platform và JDK 21 theo cấu hình hiện tại; backend cần .NET 10 SDK cùng SQL Server. Android mặc định gọi loopback API trên cổng 5080, nên emulator cần cấu hình kết nối phù hợp (xem README). Manifest cho phép HTTP cleartext để phát triển cục bộ; không dùng cấu hình này cho triển khai production. Tile OpenTopoMap cần mạng; app chưa có trạng thái lỗi tile hoặc tự thử tải lại.
+Build cần API 37 SDK/platform và JDK 21 theo cấu hình hiện tại; backend cần .NET 10 SDK cùng SQL Server và SMTP nếu dùng reset mật khẩu. Android mặc định gọi API qua `10.0.2.2:5080` trên emulator; thiết bị thật cần URL mạng phù hợp (xem README). Manifest cho phép HTTP cleartext để phát triển cục bộ; production cần HTTPS. Tile OpenStreetMap cần mạng hoặc tile cache.
 
 Các test hiện có trong `app/src/test/` và `app/src/androidTest/` vẫn là test mẫu (phép cộng và kiểm tra package name); chúng không kiểm chứng luồng đăng nhập/đăng ký, điều hướng hay tính năng sản phẩm. Build/test từng được ghi nhận chạy thành công sau các thay đổi trước đây, nhưng kết quả đó không chứng minh các luồng xem trước đã hoàn chỉnh hoặc được kiểm thử tự động.
 
@@ -101,3 +100,7 @@ Phần giới thiệu dưới đây tập trung vào vai trò của từng thàn
 
 - **Sơn — phụ trách trải nghiệm Recruiter:** giới thiệu cách Recruiter khám phá Creator trên Radar, tìm kiếm/lọc theo từ khóa, công nghệ và bán kính; xem hồ sơ ứng viên, thông tin công ty và luồng soạn lời mời phỏng vấn. Cần phân biệt các màn hình xem trước với thao tác hiện đã kết nối backend.
 
+#khởi tạo backend
+
+adb reverse tcp:5080 tcp:5080
+dotnet run --project backend/DevSpot.Api --launch-profile http

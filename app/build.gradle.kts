@@ -18,7 +18,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
-            .orElse("http://10.0.2.2:5080/")
+            .orElse("http://127.0.0.1:5080/")
             .get()
             .let { url -> if (url.endsWith("/")) url else "$url/" }
         buildConfigField(

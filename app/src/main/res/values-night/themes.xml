@@ -4,6 +4,9 @@
         <!-- Màu chủ đạo của app -->
         <item name="colorPrimary">@color/neon_blue</item>
         <item name="colorSecondary">@color/neon_green</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="android:textLocale">vi-VN</item>
 
         <!-- Màu nền -->
         <item name="android:windowBackground">@color/bg_dark</item>
