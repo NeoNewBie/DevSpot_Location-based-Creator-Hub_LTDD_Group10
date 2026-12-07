@@ -116,6 +116,16 @@
                     android:layout_marginTop="10dp"
                     android:contentDescription="Bản đồ chọn vị trí dự án" />
 
+                <Button
+                    android:id="@+id/btnUseCurrentLocationForProject"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="#00FF66"
+                    android:text="SỬ DỤNG VỊ TRÍ HIỆN TẠI"
+                    android:textColor="#000000"
+                    android:textStyle="bold" />
+
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

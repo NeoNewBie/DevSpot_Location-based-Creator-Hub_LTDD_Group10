@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Mail;
@@ -7,6 +9,10 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.SqlClient;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Encoder = JavaScriptEncoder.Create(UnicodeRanges.All);
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.AddFixedWindowLimiter("login", limiter =>
@@ -668,10 +674,22 @@ app.MapGet("/api/interviews/user/{userId:int}", async (
         await connection.OpenAsync(cancellationToken);
         await using var command = new SqlCommand(
             """
-            SELECT InvitationId, RecruiterId, CreatorId, ProjectId, ScheduledAt, Location, SalaryOffer, Note, Status, CreatedAt
-            FROM dbo.InterviewInvitations
-            WHERE RecruiterId = @UserId OR CreatorId = @UserId
-            ORDER BY CreatedAt DESC
+            SELECT invitation.InvitationId, invitation.RecruiterId, invitation.CreatorId,
+                   invitation.ProjectId, invitation.ScheduledAt, invitation.Location,
+                   invitation.SalaryOffer, invitation.Note, invitation.Status, invitation.CreatedAt,
+                   COALESCE(company.CompanyName, recruiter.FullName) AS RecruiterName,
+                   creator.FullName AS CreatorName,
+                   project.Title AS ProjectTitle
+            FROM dbo.InterviewInvitations AS invitation
+            INNER JOIN dbo.Users AS recruiter ON recruiter.UserId = invitation.RecruiterId
+            LEFT JOIN dbo.RecruiterProfiles AS recruiterProfile ON recruiterProfile.UserId = recruiter.UserId
+            LEFT JOIN dbo.Companies AS company ON company.CompanyId = recruiterProfile.CompanyId
+            INNER JOIN dbo.Users AS creator ON creator.UserId = invitation.CreatorId
+            LEFT JOIN dbo.Projects AS project
+                ON project.ProjectId = invitation.ProjectId
+               AND project.CreatorId = invitation.CreatorId
+            WHERE invitation.RecruiterId = @UserId OR invitation.CreatorId = @UserId
+            ORDER BY invitation.CreatedAt DESC
             """,
             connection);
         command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId;
@@ -690,7 +708,10 @@ app.MapGet("/api/interviews/user/{userId:int}", async (
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
                 reader.GetString(8),
-                reader.GetDateTime(9)
+                reader.GetDateTime(9),
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.GetString(11),
+                reader.IsDBNull(12) ? null : reader.GetString(12)
             ));
         }
         return Results.Ok(list);
@@ -718,6 +739,23 @@ app.MapPost("/api/interviews", async (
     {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
+        if (request.ProjectId is int projectId)
+        {
+            await using var projectOwnerCommand = new SqlCommand(
+                "SELECT CreatorId FROM dbo.Projects WHERE ProjectId = @ProjectId",
+                connection);
+            projectOwnerCommand.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId;
+            var projectOwner = await projectOwnerCommand.ExecuteScalarAsync(cancellationToken);
+            if (projectOwner is not int creatorId)
+            {
+                return Results.BadRequest(new ErrorResponse("ProjectId does not identify a project."));
+            }
+            if (creatorId != request.CreatorId)
+            {
+                return Results.BadRequest(new ErrorResponse("CreatorId must be the author of the selected project."));
+            }
+        }
+
         await using var command = new SqlCommand(
             """
             INSERT INTO dbo.InterviewInvitations (RecruiterId, CreatorId, ProjectId, ScheduledAt, Location, SalaryOffer, Note, Status)
@@ -1196,7 +1234,20 @@ internal sealed record MessageDto(
     string? SenderName = null,
     string? ReceiverName = null);
 internal sealed record SendMessageRequest(int SenderId, int ReceiverId, string Content);
-internal sealed record InterviewDto(int InvitationId, int RecruiterId, int CreatorId, int? ProjectId, DateTime? ScheduledAt, string? Location, string? SalaryOffer, string? Note, string Status, DateTime CreatedAt);
+internal sealed record InterviewDto(
+    int InvitationId,
+    int RecruiterId,
+    int CreatorId,
+    int? ProjectId,
+    DateTime? ScheduledAt,
+    string? Location,
+    string? SalaryOffer,
+    string? Note,
+    string Status,
+    DateTime CreatedAt,
+    string? RecruiterName = null,
+    string? CreatorName = null,
+    string? ProjectTitle = null);
 internal sealed record CreateInterviewRequest(int RecruiterId, int CreatorId, int? ProjectId, DateTime? ScheduledAt, string? Location, string? SalaryOffer, string? Note);
 internal sealed record UpdateInterviewStatusRequest(string Status);
 internal sealed record LoginResponse(int UserId, string Email, string FullName, string Role);

@@ -84,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedInterviewCreatorName: String? = null
     private var selectedInterviewCreatorDescription: String? = null
     private var locationVerificationPending = false
+    private var projectPinLocationPending = false
     private var lastVerifiedLocation: Location? = null
     private var isManualLocation = false
     private var locationRequestCancellation: CancellationSignal? = null
@@ -96,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private var inboxEntries: List<InboxEntry> = emptyList()
     private var mapLoadGeneration = 0
     private var pendingMapFocusProjectId: Int? = null
+    private var selectedRadarRadius = 5
     private val mapMarkers = mutableListOf<Marker>()
     private val demoCreators = listOf(
         DemoCreator(
@@ -129,6 +131,38 @@ class MainActivity : AppCompatActivity() {
             "Đại học Bách khoa Đà Nẵng",
             "Quan tâm đến machine learning, xử lý ngôn ngữ và sản phẩm AI hữu ích.",
             "Python • AI/ML • FastAPI • PyTorch"
+        ),
+        DemoCreator(
+            "hoang-duc-nam",
+            "Hoàng Đức Nam",
+            "Embedded Systems Engineer",
+            "Đại học Bách khoa Đà Nẵng",
+            "Chuyên về vi điều khiển, mạng cảm biến không dây LoRaWAN và hệ thống năng lượng xanh.",
+            "C++ • LoRaWAN • NodeMCU • FreeRTOS"
+        ),
+        DemoCreator(
+            "vu-phuong-thao",
+            "Vũ Phương Thảo",
+            "Full-Stack Web Developer",
+            "ĐH Sư phạm Kỹ thuật Đà Nẵng",
+            "Yêu thích xây dựng Web App hiện đại, giao diện mượt mà và kết nối API nhanh chóng.",
+            "React • TypeScript • Python • FastAPI"
+        ),
+        DemoCreator(
+            "dang-quoc-bao",
+            "Đặng Quốc Bảo",
+            "Game & AR/VR Developer",
+            "Đại học FPT Đà Nẵng",
+            "Phát triển các trải nghiệm tương tác thực tế ảo tăng cường (AR) trên di động.",
+            "Unity • C# • ARCore • 3D Design"
+        ),
+        DemoCreator(
+            "bui-khanh-linh",
+            "Bùi Khánh Linh",
+            "Mobile & Cloud Developer",
+            "ĐH CNTT & TT Việt - Hàn (VKU)",
+            "Xây dựng ứng dụng đa nền tảng kết hợp hệ thống điện toán đám mây cho sinh viên.",
+            "Flutter • Dart • Java • Spring Boot"
         )
     )
     private val demoProjects = listOf(
@@ -155,6 +189,30 @@ class MainActivity : AppCompatActivity() {
             "pham-minh-an",
             "Trợ lý AI mẫu giúp sinh viên tìm lộ trình học và tài liệu phù hợp.",
             "Python • PyTorch • FastAPI"
+        ),
+        DemoProject(
+            "EcoWaste Sensor System",
+            "hoang-duc-nam",
+            "Hệ thống cảm biến phân loại và giám sát thùng rác thông minh qua mạng LoRaWAN.",
+            "C++ • LoRaWAN • NodeMCU • FreeRTOS"
+        ),
+        DemoProject(
+            "Student Career Matching AI",
+            "vu-phuong-thao",
+            "Web App phân tích kỹ năng sinh viên và đề xuất công việc thực tập phù hợp.",
+            "React • TypeScript • Python • FastAPI"
+        ),
+        DemoProject(
+            "Augmented Campus Tour (AR)",
+            "dang-quoc-bao",
+            "Ứng dụng tham quan khuôn viên đại học bằng công nghệ thực tế ảo ARCore.",
+            "Unity • C# • ARCore • 3D Design"
+        ),
+        DemoProject(
+            "Automated Lab Booking System",
+            "bui-khanh-linh",
+            "Hệ thống đăng ký và quản lý phòng thí nghiệm thông minh cho giảng viên và sinh viên.",
+            "Flutter • Dart • Java • Spring Boot"
         )
     )
     private var selectedDemoCreator = demoCreators.first()
@@ -190,6 +248,10 @@ class MainActivity : AppCompatActivity() {
                     locationVerificationPending = false
                     updateLocationVerificationStatus(null, "Chưa được cấp quyền truy cập vị trí.")
                 }
+                finishProjectPinLocationSelection(
+                    null,
+                    "Chưa được cấp quyền truy cập vị trí."
+                )
                 setupMap()
                 Toast.makeText(
                     this,
@@ -230,6 +292,13 @@ class MainActivity : AppCompatActivity() {
         mapView?.onResume()
         if (currentLayout == R.layout.fragment_creator_home || currentLayout == R.layout.fragment_recruiter_home) {
             setupMap()
+            val lastFixAge = lastVerifiedLocation?.let { System.currentTimeMillis() - it.time }
+            if (hasLocationPermission() && !isManualLocation &&
+                (lastFixAge == null || lastFixAge < 0 || lastFixAge > 60_000L) &&
+                locationRequestCancellation == null && legacyLocationListener == null
+            ) {
+                verifyCurrentLocation()
+            }
         }
     }
 
@@ -336,15 +405,17 @@ class MainActivity : AppCompatActivity() {
                 verifyCurrentLocation()
                 mapView?.let { map ->
                     val raw = if (hasLocationPermission()) lastVerifiedLocation ?: lastKnownLocation() else null
-                    val isOutside = raw != null && (raw.latitude !in 8.0..24.0 || raw.longitude !in 102.0..110.0)
-                    val center = when {
-                        isManualLocation -> raw?.let { GeoPoint(it.latitude, it.longitude) } ?: GeoPoint(16.0759, 108.1534)
-                        raw != null && !isOutside -> GeoPoint(raw.latitude, raw.longitude)
-                        else -> GeoPoint(16.0759, 108.1534)
+                    if (raw != null) {
+                        map.controller.animateTo(GeoPoint(raw.latitude, raw.longitude))
+                        val message = if (isManualLocation) {
+                            "Đã căn giữa bản đồ vào vị trí đã chọn"
+                        } else {
+                            "Đã căn giữa bản đồ vào vị trí GPS hiện tại"
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Chưa có vị trí GPS mới để hiển thị.", Toast.LENGTH_SHORT).show()
                     }
-                    map.controller.animateTo(center)
-                    val msg = if (isOutside) "Đã định vị bản đồ về khu vực Đà Nẵng, Việt Nam" else "Đã căn giữa bản đồ về vị trí hiện tại"
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -688,6 +759,9 @@ class MainActivity : AppCompatActivity() {
 
             R.layout.fragment_drop_project_pin -> {
                 setupProjectLocationPicker()
+                bind(R.id.btnUseCurrentLocationForProject) {
+                    useCurrentLocationForProjectPin()
+                }
                 bind(R.id.btnSelectScreenshot) {
                     screenshotPicker.launch("image/*")
                 }
@@ -891,8 +965,12 @@ class MainActivity : AppCompatActivity() {
                 findViewById<TextView>(R.id.tvCandidateUniversity)?.text =
                     selectedInterviewCreatorDescription
                         ?: "${selectedDemoCreator.headline} • ${selectedDemoCreator.school}"
+                val targetProject = selectedApiProject
+                    ?.takeIf { it.creatorId == selectedInterviewCreatorId }
+                    ?.title
+                    ?: demoProjects.firstOrNull { it.creatorId == selectedDemoCreator.id }?.title
                 findViewById<TextView>(R.id.tvTargetProject)?.text =
-                    "🎯 Target: ${demoProjects.firstOrNull { it.creatorId == selectedDemoCreator.id }?.title ?: "Cơ hội phù hợp"}"
+                    "🎯 Target: ${targetProject ?: "Cơ hội phù hợp"}"
                 bind(R.id.btnSendInterview) {
                     sendInterviewInvitation()
                 }
@@ -1021,33 +1099,8 @@ class MainActivity : AppCompatActivity() {
 
             R.layout.fragment_signal_stream -> {
                 findViewById<TextView>(R.id.tvSignalSummary)?.text =
-                    if (recruiterMode) "● THÔNG BÁO RECRUITER • 3 MỚI" else "● THÔNG BÁO CREATOR • 3 MỚI"
-                val notifications = if (recruiterMode) {
-                    listOf(
-                        UiRow("PHẢN HỒI LỜI MỜI • Hôm nay", "Nguyễn Tuấn Kiệt đã phản hồi lời mời phỏng vấn."),
-                        UiRow("CREATOR MỚI • 1h trước", "Lê Anh Quốc vừa cập nhật hồ sơ và dự án."),
-                        UiRow("DỰ ÁN MỚI • Hôm qua", "Có dự án Android mới trong khu vực Radar.")
-                    )
-                } else {
-                    listOf(
-                        UiRow("LỜI MỜI PHỎNG VẤN • 03h trước", "Nexus AI Labs mời bạn trao đổi về dự án của mình."),
-                        UiRow("DỰ ÁN ĐƯỢC QUAN TÂM • Hôm nay", "Nexus AI Labs đã xem DevSpot Location-Based Hub."),
-                        UiRow("KẾT NỐI MỚI • Hôm qua", "Một Recruiter mới đang theo dõi hồ sơ của bạn.")
-                    )
-                }
-                setRows(R.id.rvSignalStream, notifications) { row ->
-                    when {
-                        recruiterMode && row.title.contains("DỰ ÁN") ->
-                            showScreen(R.layout.activity_project_detail)
-                        recruiterMode ->
-                            showScreen(R.layout.activity_creator_public_profile)
-                        row.title.contains("LỜI MỜI") ->
-                            showScreen(R.layout.activity_interview_response)
-                        row.title.contains("DỰ ÁN") ->
-                            showScreen(R.layout.activity_project_detail)
-                        else -> showScreen(R.layout.activity_creator_public_profile)
-                    }
-                }
+                    if (recruiterMode) "● THÔNG BÁO RECRUITER" else "● THÔNG BÁO CREATOR"
+                loadSignalStream()
             }
 
             R.layout.fragment_saved_bookmarks -> {
@@ -1156,14 +1209,20 @@ class MainActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val projects = response.body().orEmpty()
-                if (projects.isEmpty()) {
+                val responseProjects = response.body().orEmpty()
+                val projects = responseProjects.filter(::isCleanProject)
+                if (responseProjects.isEmpty()) {
                     setRows(
                         R.id.rvPinnedProjects,
                         listOf(UiRow("Chưa có dự án cá nhân", "Chạm để tạo dự án đầu tiên và ghim lên Radar."))
                     ) {
                         showScreen(R.layout.fragment_drop_project_pin)
                     }
+                } else if (projects.isEmpty()) {
+                    setRows(
+                        R.id.rvPinnedProjects,
+                        listOf(UiRow("Không có dự án hiển thị", "Các dự án có tiêu đề lỗi đã được ẩn khỏi danh sách."))
+                    )
                 } else {
                     setRows(
                         R.id.rvPinnedProjects,
@@ -1241,20 +1300,22 @@ class MainActivity : AppCompatActivity() {
                 interviewResponse.body().orEmpty().forEach { interview ->
                     val isOffer = !interview.salaryOffer.isNullOrBlank()
                     val partnerId = if (recruiterMode) interview.creatorId else interview.recruiterId
-                    val type = if (isOffer) "OFFER" else "PHỎNG VẤN"
-                    val status = when (interview.status) {
-                        "Pending" -> "Chờ phản hồi"
-                        "Accepted" -> "Đã chấp nhận"
-                        "Declined" -> "Đã từ chối"
-                        "Proposed" -> "Đề xuất lịch khác"
-                        "Cancelled" -> "Đã hủy"
-                        else -> interview.status
+                    val partnerName = if (recruiterMode) {
+                        interview.creatorName ?: "Tài khoản #$partnerId"
+                    } else {
+                        interview.recruiterName ?: "Tài khoản #$partnerId"
                     }
+                    val type = if (isOffer) "OFFER" else "PHỎNG VẤN"
                     entries.add(
                         InboxEntry(
                             key = "interview:${interview.invitationId}",
-                            title = "$type • Tài khoản #$partnerId",
-                            subtitle = listOfNotNull(status, interview.salaryOffer, interview.note).joinToString(" • "),
+                            title = "$type • $partnerName",
+                            subtitle = listOfNotNull(
+                                interviewStatusLabel(interview.status),
+                                interview.projectTitle?.let { "Dự án: $it" },
+                                interview.salaryOffer,
+                                interview.note
+                            ).joinToString(" • "),
                             kind = if (isOffer) InboxKind.OFFER else InboxKind.INTERVIEW,
                             partnerId = partnerId,
                             interview = interview
@@ -1331,21 +1392,133 @@ class MainActivity : AppCompatActivity() {
                 }
                 InboxKind.INTERVIEW, InboxKind.OFFER -> {
                     val interview = entry.interview ?: return@setRows
-                    selectedInterviewId = interview.invitationId
-                    selectedInterviewCreatorId = interview.creatorId
-                    selectedInterviewCreatorName = entry.title.substringAfter("• ").trim()
-                    selectedInterviewCreatorDescription = listOfNotNull(
-                        interview.location,
-                        interview.scheduledAt?.toString(),
-                        interview.salaryOffer,
-                        interview.note
-                    ).joinToString(" • ")
-                    showScreen(R.layout.activity_interview_response)
-                    findViewById<TextView>(R.id.tvInterviewDetails)?.text =
-                        "${entry.title}\n${entry.subtitle}"
+                    openInterviewResponse(interview)
                 }
             }
         }
+    }
+
+    private fun loadSignalStream() {
+        val userId = currentUserId
+        if (userId == null) {
+            setRows(R.id.rvSignalStream, listOf(UiRow("Chưa đăng nhập", "Đăng nhập để xem lời mời phỏng vấn.")))
+            return
+        }
+
+        setRows(R.id.rvSignalStream, listOf(UiRow("Đang tải tín hiệu...", "Đang đồng bộ lời mời phỏng vấn.")))
+        lifecycleScope.launch {
+            try {
+                val response = DevSpotApiClient.service.getUserInterviews(userId)
+                if (currentLayout != R.layout.fragment_signal_stream) return@launch
+                if (!response.isSuccessful) {
+                    setRows(
+                        R.id.rvSignalStream,
+                        listOf(UiRow("Không tải được tín hiệu", "Máy chủ trả về HTTP ${response.code()}."))
+                    )
+                    return@launch
+                }
+
+                val interviews = response.body().orEmpty()
+                findViewById<TextView>(R.id.tvSignalSummary)?.text =
+                    if (recruiterMode) {
+                        "● THÔNG BÁO RECRUITER • ${interviews.size}"
+                    } else {
+                        "● THÔNG BÁO CREATOR • ${interviews.size}"
+                    }
+                if (interviews.isEmpty()) {
+                    setRows(
+                        R.id.rvSignalStream,
+                        listOf(UiRow("Chưa có lời mời phỏng vấn", "Lời mời liên quan đến dự án sẽ xuất hiện tại đây."))
+                    )
+                    return@launch
+                }
+
+                val interviewsByKey = interviews.associateBy { "interview:${it.invitationId}" }
+                val rows = interviews.map { interview ->
+                    val partnerId = if (recruiterMode) interview.creatorId else interview.recruiterId
+                    val partnerName = if (recruiterMode) {
+                        interview.creatorName ?: "Tài khoản #$partnerId"
+                    } else {
+                        interview.recruiterName ?: "Tài khoản #$partnerId"
+                    }
+                    val projectTitle = interview.projectTitle?.let { "Dự án: $it" }
+                        ?: "Không gắn với dự án cụ thể"
+                    val author = interview.creatorName ?: "Creator #${interview.creatorId}"
+                    val subtitle = if (recruiterMode) {
+                        "Tác giả dự án: $author • $projectTitle • ${interviewStatusLabel(interview.status)}"
+                    } else {
+                        "$partnerName mời bạn phỏng vấn • Tác giả dự án: $author • $projectTitle • ${interviewStatusLabel(interview.status)}"
+                    }
+                    val title = if (recruiterMode) {
+                        "CẬP NHẬT PHỎNG VẤN • $partnerName"
+                    } else {
+                        "LỜI MỜI PHỎNG VẤN • $partnerName"
+                    }
+                    UiRow(title, subtitle, "interview:${interview.invitationId}")
+                }
+                setRows(R.id.rvSignalStream, rows) { row ->
+                    row.key?.let(interviewsByKey::get)?.let(::openInterviewResponse)
+                }
+            } catch (exception: java.io.IOException) {
+                if (currentLayout == R.layout.fragment_signal_stream) {
+                    setRows(
+                        R.id.rvSignalStream,
+                        listOf(
+                            UiRow(
+                                "Không kết nối được máy chủ",
+                                exception.localizedMessage ?: "Lời mời phỏng vấn chưa được tải."
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun interviewStatusLabel(status: String): String = when (status) {
+        "Pending" -> "Đang chờ phản hồi"
+        "Accepted" -> "Đã chấp nhận"
+        "Declined" -> "Đã từ chối"
+        "Proposed" -> "Đã đề xuất lịch khác"
+        "Cancelled" -> "Đã hủy"
+        else -> status
+    }
+
+    private fun openInterviewResponse(interview: InterviewDto) {
+        selectedInterviewId = interview.invitationId
+        selectedInterviewCreatorId = interview.creatorId
+        selectedInterviewCreatorName = interview.creatorName ?: "Creator #${interview.creatorId}"
+        selectedInterviewCreatorDescription = listOfNotNull(
+            interview.projectTitle,
+            interview.location,
+            interview.scheduledAt?.toString(),
+            interview.salaryOffer,
+            interview.note
+        ).joinToString(" • ")
+        showScreen(R.layout.activity_interview_response)
+
+        val inviter = interview.recruiterName ?: "Recruiter #${interview.recruiterId}"
+        val author = interview.creatorName ?: "Creator #${interview.creatorId}"
+        val invitationText = if (recruiterMode) {
+            "Bạn đã gửi lời mời đến tác giả: $author."
+        } else {
+            "$inviter mời bạn tham gia phỏng vấn."
+        }
+        findViewById<TextView>(R.id.tvInterviewDetails)?.text = listOfNotNull(
+            invitationText,
+            interview.projectTitle?.let { "Dự án: $it" },
+            "Tác giả dự án: $author",
+            interviewStatusLabel(interview.status),
+            interview.scheduledAt?.let { "Thời gian: $it" },
+            interview.location?.let { "Địa điểm: $it" },
+            interview.salaryOffer?.let { "Đề xuất: $it" },
+            interview.note?.let { "Ghi chú: $it" }
+        ).joinToString("\n")
+
+        val canRespond = !recruiterMode && interview.status == "Pending"
+        findViewById<Button>(R.id.btnAcceptInterview)?.isEnabled = canRespond
+        findViewById<Button>(R.id.btnProposeInterview)?.isEnabled = canRespond
+        findViewById<Button>(R.id.btnDeclineInterview)?.isEnabled = canRespond
     }
 
     private fun showNewChatPrompt() {
@@ -1433,7 +1606,7 @@ class MainActivity : AppCompatActivity() {
         val selectionMarker = Marker(view).apply {
             title = "Vị trí dự án đã chọn"
             snippet = "Ghim dự án"
-            icon = projectPinIcon(view, isNew = false)
+            icon = projectPinIcon(view, isNew = false, isOwnedByCurrentUser = true)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
         }
 
@@ -1518,15 +1691,86 @@ class MainActivity : AppCompatActivity() {
         refreshSelection()
     }
 
-    private fun projectPinIcon(view: MapView, isNew: Boolean): GradientDrawable {
+    private fun useCurrentLocationForProjectPin() {
+        projectPinLocationPending = true
+        findViewById<Button>(R.id.btnUseCurrentLocationForProject)?.apply {
+            isEnabled = false
+            text = "ĐANG LẤY VỊ TRÍ..."
+        }
+        verifyCurrentLocation()
+    }
+
+    private fun finishProjectPinLocationSelection(location: Location?, message: String? = null) {
+        if (!projectPinLocationPending) return
+        if (location == null && message == null) return
+
+        projectPinLocationPending = false
+        findViewById<Button>(R.id.btnUseCurrentLocationForProject)?.apply {
+            isEnabled = true
+            text = "SỬ DỤNG VỊ TRÍ HIỆN TẠI"
+        }
+        if (currentLayout != R.layout.fragment_drop_project_pin) return
+
+        if (location == null) {
+            findViewById<TextView>(R.id.tvProjectLocationHint)?.text = message
+            return
+        }
+
+        findViewById<EditText>(R.id.etProjectLatitude)?.setText(
+            String.format(Locale.US, "%.6f", location.latitude)
+        )
+        findViewById<EditText>(R.id.etProjectLongitude)?.setText(
+            String.format(Locale.US, "%.6f", location.longitude)
+        )
+        mapView?.apply {
+            controller.setZoom(16.5)
+            controller.setCenter(GeoPoint(location.latitude, location.longitude))
+            invalidate()
+        }
+        Toast.makeText(this, "Đã chọn vị trí hiện tại cho dự án.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun projectPinIcon(
+        view: MapView,
+        isNew: Boolean,
+        isOwnedByCurrentUser: Boolean = false
+    ): GradientDrawable {
         val density = view.resources.displayMetrics.density
+        val color = when {
+            isNew -> "#FFD166"
+            isOwnedByCurrentUser -> "#B388FF"
+            else -> "#00F3FF"
+        }
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(android.graphics.Color.parseColor(if (isNew) "#FFD166" else "#00F3FF"))
+            setColor(android.graphics.Color.parseColor(color))
             setStroke((2 * density).toInt(), android.graphics.Color.WHITE)
             setSize((24 * density).toInt(), (24 * density).toInt())
         }
     }
+
+    private fun currentLocationPinIcon(view: MapView): GradientDrawable {
+        val density = view.resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(android.graphics.Color.parseColor("#00FF66"))
+            setStroke((3 * density).toInt(), android.graphics.Color.WHITE)
+            setSize((28 * density).toInt(), (28 * density).toInt())
+        }
+    }
+
+    private fun isReadableText(value: String?): Boolean {
+        if (value.isNullOrBlank()) return true
+        val clean = repairMojibake(value)
+        val badMarkers = arrayOf("Ã", "Â", "áº", "á»", "Ä", "Æ", "Å", "ï¿½")
+        return '\uFFFD' !in clean && badMarkers.none { clean.contains(it) }
+    }
+
+    private fun isCleanProject(project: com.example.devspot.data.ProjectDto): Boolean =
+        project.title.isNotBlank() &&
+            isReadableText(project.title) &&
+            isReadableText(project.tagline) &&
+            isReadableText(project.description)
 
     private fun setupMap() {
         val view = findViewById<MapView>(R.id.mapView) ?: return
@@ -1543,15 +1787,15 @@ class MainActivity : AppCompatActivity() {
         locationStatus?.text = when {
             !hasPermission -> "Chưa cấp quyền GPS • bản đồ đang xem khu vực Đà Nẵng mặc định"
             isManualLocation -> "Vị trí tùy chỉnh • nhấn giữ bản đồ để chọn điểm khác"
-            isOutsideVietnam -> "GPS máy ảo ở ngoài Việt Nam • đang xem khu vực Đà Nẵng mặc định"
-            lastVerifiedLocation != null -> "Đã định vị ở Việt Nam • chạm để cập nhật mới"
             rawLocation == null -> "Chưa lấy được GPS • bản đồ đang xem khu vực Đà Nẵng mặc định"
+            isOutsideVietnam -> "GPS ở ngoài Việt Nam • đang hiển thị vị trí thực tế của thiết bị"
+            lastVerifiedLocation != null -> "Đã định vị • chạm để cập nhật vị trí GPS mới"
             else -> "Vị trí hiện tại ở Việt Nam • chạm để cập nhật"
         }
 
         val center = when {
             isManualLocation -> rawLocation?.let { GeoPoint(it.latitude, it.longitude) } ?: GeoPoint(16.0759, 108.1534)
-            rawLocation != null && !isOutsideVietnam -> GeoPoint(rawLocation.latitude, rawLocation.longitude)
+            rawLocation != null -> GeoPoint(rawLocation.latitude, rawLocation.longitude)
             else -> GeoPoint(16.0759, 108.1534)
         }
 
@@ -1559,16 +1803,48 @@ class MainActivity : AppCompatActivity() {
         view.controller.setCenter(center)
         view.overlays.removeAll { it is Marker }
 
-        if (rawLocation != null && (isManualLocation || !isOutsideVietnam)) {
+        if (rawLocation != null) {
             view.overlays.add(Marker(view).apply {
                 position = center
-                title = if (isManualLocation) "Vị trí tùy chỉnh" else "Vị trí hiện tại của thiết bị"
-                snippet = if (isManualLocation) "Được người dùng chọn thủ công" else "Vị trí GPS đã xác minh"
+                title = if (isManualLocation) "Vị trí tùy chỉnh" else "📍 VỊ TRÍ HIỆN TẠI CỦA BẠN"
+                snippet = if (isManualLocation) {
+                    "Được người dùng chọn thủ công"
+                } else {
+                    String.format(
+                        Locale.US,
+                        "GPS %.6f, %.6f • ±%.0f m",
+                        rawLocation.latitude,
+                        rawLocation.longitude,
+                        rawLocation.accuracy
+                    )
+                }
+                icon = currentLocationPinIcon(view)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             })
         }
+        val demoPins = demoMapPins()
+        demoPins.forEach { pin ->
+            val pinPos = GeoPoint(center.latitude + pin.latitudeOffset, center.longitude + pin.longitudeOffset)
+            val marker = Marker(view).apply {
+                position = pinPos
+                title = repairMojibake(pin.item.title)
+                snippet = repairMojibake(pin.item.description)
+                icon = projectPinIcon(view, false)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setOnMarkerClickListener { _, _ ->
+                    showMapPinActions(pin.item)
+                    true
+                }
+            }
+            mapMarkers.add(marker)
+            view.overlays.add(marker)
+        }
+        findViewById<TextView>(R.id.tvMapDemoBadge)?.text =
+            "${demoPins.size} ghim đồ án & Creator • Bán kính ${selectedRadarRadius}km"
+        findViewById<TextView>(R.id.tvTalentCount)?.text =
+            "${demoProjects.size} Đồ án & ${demoCreators.size} ứng viên sẵn sàng"
+
         val generation = ++mapLoadGeneration
-        mapMarkers.clear()
         view.overlays.add(MapEventsOverlay(this, object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(point: GeoPoint): Boolean = false
 
@@ -1593,11 +1869,7 @@ class MainActivity : AppCompatActivity() {
                 if (mapLoadGeneration != generation || mapView !== view || currentLayout !in mapLayouts()) {
                     return@launch
                 }
-                if (!projectResponse.isSuccessful) {
-                    findViewById<TextView>(R.id.tvMapDemoBadge)?.text =
-                        "Không tải được dự án • HTTP ${projectResponse.code()}"
-                    return@launch
-                }
+                if (!projectResponse.isSuccessful) return@launch
 
                 val projects = projectResponse.body().orEmpty().toMutableList()
                 val pendingProject = selectedApiProject?.takeIf {
@@ -1607,15 +1879,12 @@ class MainActivity : AppCompatActivity() {
                 if (pendingProject != null && projects.none { it.projectId == pendingProject.projectId }) {
                     projects.add(pendingProject)
                 }
-                val creators = if (creatorResponse.isSuccessful) {
-                    creatorResponse.body().orEmpty()
-                } else {
-                    emptyList()
+                val creators = if (creatorResponse.isSuccessful) creatorResponse.body().orEmpty() else emptyList()
+                val visibleProjects = projects.filter {
+                    it.latitude != null && it.longitude != null && isCleanProject(it)
                 }
-                val visibleProjects = projects.filter { it.latitude != null && it.longitude != null }
-                val focusedProject = visibleProjects.firstOrNull {
-                    it.projectId == pendingMapFocusProjectId
-                }
+                val focusedProject = visibleProjects.firstOrNull { it.projectId == pendingMapFocusProjectId }
+
                 if (focusedProject != null) {
                     view.controller.setZoom(16.5)
                     view.controller.setCenter(GeoPoint(focusedProject.latitude!!, focusedProject.longitude!!))
@@ -1626,9 +1895,13 @@ class MainActivity : AppCompatActivity() {
                 visibleProjects.forEach { project ->
                     val marker = Marker(view).apply {
                         position = GeoPoint(project.latitude!!, project.longitude!!)
-                        title = project.title
-                        snippet = "DỰ ÁN • ${project.tagline ?: project.description ?: "Creator"}"
-                        icon = projectPinIcon(view, project.projectId == focusedProject?.projectId)
+                        title = repairMojibake(project.title)
+                        snippet = "DỰ ÁN • ${repairMojibake(project.tagline ?: project.description ?: "Creator")}"
+                        icon = projectPinIcon(
+                            view,
+                            isNew = project.projectId == focusedProject?.projectId,
+                            isOwnedByCurrentUser = project.creatorId == currentUserId
+                        )
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                         setOnMarkerClickListener { _, _ ->
                             selectedApiProject = project
@@ -1642,9 +1915,9 @@ class MainActivity : AppCompatActivity() {
                 creators.filter { it.latitude != null && it.longitude != null }.forEach { creator ->
                     val marker = Marker(view).apply {
                         position = GeoPoint(creator.latitude!!, creator.longitude!!)
-                        title = creator.fullName
+                        title = repairMojibake(creator.fullName)
                         snippet = listOfNotNull(creator.headline, creator.school, creator.skills)
-                            .joinToString(" • ")
+                            .joinToString(" • ") { repairMojibake(it) }
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                         setOnMarkerClickListener { _, _ ->
                             showMapCreatorActions(creator)
@@ -1655,17 +1928,8 @@ class MainActivity : AppCompatActivity() {
                     view.overlays.add(marker)
                 }
                 applyMapSearch()
-                findViewById<TextView>(R.id.tvMapDemoBadge)?.text = if (creatorResponse.isSuccessful) {
-                    "${visibleProjects.size} dự án xanh lam • ${creators.size} Creator đỏ"
-                } else {
-                    "${visibleProjects.size} dự án xanh lam • Creator chưa tải (HTTP ${creatorResponse.code()})"
-                }
                 view.invalidate()
             } catch (_: Exception) {
-                if (mapLoadGeneration == generation && mapView === view && currentLayout in mapLayouts()) {
-                    findViewById<TextView>(R.id.tvMapDemoBadge)?.text =
-                        "Không kết nối được API • kiểm tra máy chủ và mạng"
-                }
             }
         }
     }
@@ -1704,24 +1968,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMapCreatorActions(creator: CreatorDto) {
         selectedApiProject = null
+        val fullName = repairMojibake(creator.fullName)
+        val headline = creator.headline?.let(::repairMojibake)
+        val school = creator.school?.let(::repairMojibake)
+        val skills = creator.skills?.let(::repairMojibake)
+        val location = creator.location?.let(::repairMojibake)
         val description = listOfNotNull(
-            creator.headline,
-            creator.school,
-            creator.skills?.takeIf { it.isNotBlank() },
-            creator.location
+            headline,
+            school,
+            skills?.takeIf { it.isNotBlank() },
+            location
         ).joinToString("\n")
         val dialog = AlertDialog.Builder(this)
-            .setTitle(creator.fullName)
+            .setTitle(fullName)
             .setMessage(description.ifBlank { "Creator trên DevSpot" })
             .setPositiveButton(if (recruiterMode) "Mời phỏng vấn" else "Nhắn tin") { _, _ ->
                 if (recruiterMode) {
                     selectedInterviewCreatorId = creator.userId
-                    selectedInterviewCreatorName = creator.fullName
-                    selectedInterviewCreatorDescription = listOfNotNull(creator.headline, creator.school)
+                    selectedInterviewCreatorName = fullName
+                    selectedInterviewCreatorDescription = listOfNotNull(headline, school)
                         .joinToString(" • ")
                     showScreen(R.layout.activity_interview_dispatch)
                 } else {
-                    openChatWith(creator.userId, creator.fullName, "Bắt đầu cuộc trò chuyện trên DevSpot.")
+                    openChatWith(creator.userId, fullName, "Bắt đầu cuộc trò chuyện trên DevSpot.")
                 }
             }
             .setNegativeButton("Đóng", null)
@@ -1736,14 +2005,22 @@ class MainActivity : AppCompatActivity() {
                 MapDemoPin(DemoMapItem.Creator(creators.getValue("nguyen-tuan-kiet")), 0.006, -0.005),
                 MapDemoPin(DemoMapItem.Creator(creators.getValue("le-anh-quoc")), -0.006, 0.004),
                 MapDemoPin(DemoMapItem.Creator(creators.getValue("tran-gia-han")), 0.002, 0.009),
-                MapDemoPin(DemoMapItem.Creator(creators.getValue("pham-minh-an")), -0.009, -0.008)
+                MapDemoPin(DemoMapItem.Creator(creators.getValue("pham-minh-an")), -0.009, -0.008),
+                MapDemoPin(DemoMapItem.Creator(creators.getValue("hoang-duc-nam")), 0.012, 0.006),
+                MapDemoPin(DemoMapItem.Creator(creators.getValue("vu-phuong-thao")), -0.011, -0.004),
+                MapDemoPin(DemoMapItem.Creator(creators.getValue("dang-quoc-bao")), 0.015, -0.012),
+                MapDemoPin(DemoMapItem.Creator(creators.getValue("bui-khanh-linh")), -0.014, 0.011)
             )
         } else {
             listOf(
                 MapDemoPin(DemoMapItem.Project(projects.getValue("DevSpot Location-Based Hub")), 0.006, -0.005),
                 MapDemoPin(DemoMapItem.Project(projects.getValue("Cybersafe IoT / Edge AI")), -0.006, 0.004),
-                MapDemoPin(DemoMapItem.Creator(creators.getValue("tran-gia-han")), 0.002, 0.009),
-                MapDemoPin(DemoMapItem.Creator(creators.getValue("pham-minh-an")), -0.009, -0.008)
+                MapDemoPin(DemoMapItem.Project(projects.getValue("Smart Campus Monitor")), 0.002, 0.009),
+                MapDemoPin(DemoMapItem.Project(projects.getValue("AI Mentor Mini")), -0.009, -0.008),
+                MapDemoPin(DemoMapItem.Project(projects.getValue("EcoWaste Sensor System")), 0.012, 0.006),
+                MapDemoPin(DemoMapItem.Project(projects.getValue("Student Career Matching AI")), -0.011, -0.004),
+                MapDemoPin(DemoMapItem.Project(projects.getValue("Augmented Campus Tour (AR)")), 0.015, -0.012),
+                MapDemoPin(DemoMapItem.Project(projects.getValue("Automated Lab Booking System")), -0.014, 0.011)
             )
         }
     }
@@ -1825,12 +2102,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateProjectDetailFromSelection() {
         selectedApiProject?.let { project ->
-            findViewById<TextView>(R.id.tvProjectTitle)?.text = project.title
+            findViewById<TextView>(R.id.tvProjectTitle)?.text = repairMojibake(project.title)
             findViewById<TextView>(R.id.tvAuthorName)?.text = "Creator #${project.creatorId}"
             findViewById<TextView>(R.id.tvDescription)?.text =
-                listOfNotNull(project.tagline, project.description).joinToString("\n\n")
+                listOfNotNull(project.tagline, project.description)
+                    .joinToString("\n\n", transform = ::repairMojibake)
             findViewById<TextView>(R.id.tvTechStack)?.text =
-                listOfNotNull(project.repositoryUrl, project.demoUrl).joinToString("\n")
+                listOfNotNull(project.repositoryUrl, project.demoUrl)
+                    .joinToString("\n", transform = ::repairMojibake)
             findViewById<Button>(R.id.btnActionInvite)?.text =
                 if (recruiterMode) "⚡ GỬI LỜI MỜI PHỎNG VẤN TRỰC TIẾP" else "✦ ĐÁNH GIÁ DỰ ÁN"
             return
@@ -1868,7 +2147,7 @@ class MainActivity : AppCompatActivity() {
                 if (!hasFine && p == LocationManager.GPS_PROVIDER) continue
                 try {
                     val loc = manager.getLastKnownLocation(p) ?: continue
-                    if (bestLocation == null || loc.time > bestLocation.time) {
+                    if (isRecentLocation(loc) && (bestLocation == null || loc.time > bestLocation.time)) {
                         bestLocation = loc
                     }
                 } catch (_: SecurityException) {
@@ -1880,6 +2159,9 @@ class MainActivity : AppCompatActivity() {
             null
         }
     }
+
+    private fun isRecentLocation(location: Location): Boolean =
+        (System.currentTimeMillis() - location.time) in 0..120_000L
 
     private fun requestLocationPermissionIfNeeded() {
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -1957,6 +2239,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Không xác định được tài khoản Recruiter hoặc Creator.", Toast.LENGTH_LONG).show()
             return
         }
+        val selectedProject = selectedApiProject
+        if (selectedProject != null && selectedProject.creatorId != creatorId) {
+            Toast.makeText(this, "Người nhận lời mời phải là tác giả của dự án đã chọn.", Toast.LENGTH_LONG).show()
+            return
+        }
         val dateText = findViewById<EditText>(R.id.etInterviewDate).text.toString().trim()
         val timeText = findViewById<EditText>(R.id.etInterviewTime).text.toString().trim()
         val scheduledAt = try {
@@ -1981,21 +2268,39 @@ class MainActivity : AppCompatActivity() {
         sendButton.isEnabled = false
         lifecycleScope.launch {
             try {
+                val request = CreateInterviewRequest(
+                    recruiterId = recruiterId,
+                    creatorId = creatorId,
+                    projectId = selectedProject?.projectId,
+                    scheduledAt = scheduledAt,
+                    location = findViewById<EditText>(R.id.etLocation).text.toString().trim().ifEmpty { null },
+                    salaryOffer = findViewById<EditText>(R.id.etSalaryOffer).text.toString().trim().ifEmpty { null },
+                    note = findViewById<EditText>(R.id.etInviteNote).text.toString().trim().ifEmpty { null }
+                )
                 val response = DevSpotApiClient.service.createInterview(
-                    CreateInterviewRequest(
-                        recruiterId = recruiterId,
-                        creatorId = creatorId,
-                        projectId = selectedApiProject?.projectId,
-                        scheduledAt = scheduledAt,
-                        location = findViewById<EditText>(R.id.etLocation).text.toString().trim().ifEmpty { null },
-                        salaryOffer = findViewById<EditText>(R.id.etSalaryOffer).text.toString().trim().ifEmpty { null },
-                        note = findViewById<EditText>(R.id.etInviteNote).text.toString().trim().ifEmpty { null }
-                    )
+                    request
                 )
                 if (response.isSuccessful) {
                     selectedInterviewId = response.body()?.invitationId
                     Toast.makeText(this@MainActivity, "Đã gửi lời mời phỏng vấn.", Toast.LENGTH_LONG).show()
                     showScreen(R.layout.activity_interview_success)
+                    val creatorName = selectedInterviewCreatorName ?: selectedDemoCreator.name
+                    val creatorDetails = selectedInterviewCreatorDescription
+                        ?: "${selectedDemoCreator.headline} • ${selectedDemoCreator.school}"
+                    val projectTitle = selectedApiProject
+                        ?.takeIf { it.creatorId == creatorId }
+                        ?.title
+                        ?: demoProjects.firstOrNull { it.creatorId == selectedDemoCreator.id }?.title
+                        ?: "Cơ hội phù hợp"
+                    findViewById<TextView>(R.id.tvCandidateInfo)?.text =
+                        listOf(creatorName, creatorDetails).filter { it.isNotBlank() }.joinToString(" • ")
+                    findViewById<TextView>(R.id.tvRole)?.text = "Dự án: $projectTitle"
+                    findViewById<TextView>(R.id.tvInterviewTime)?.text =
+                        "🕒 Thời gian: ${request.scheduledAt ?: "Chưa thống nhất"}"
+                    findViewById<TextView>(R.id.tvLocation)?.text =
+                        "📍 Địa điểm: ${request.location ?: "Chưa cung cấp"}"
+                    findViewById<TextView>(R.id.tvSalary)?.text =
+                        "💰 Đề xuất: ${request.salaryOffer ?: "Chưa có"}"
                 } else {
                     Toast.makeText(this@MainActivity, "Không gửi được lời mời (HTTP ${response.code()}).", Toast.LENGTH_LONG).show()
                 }
@@ -2362,7 +2667,10 @@ class MainActivity : AppCompatActivity() {
 
         val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val provider = try {
+            val enabledProviders = manager.getProviders(true)
             when {
+                hasFine && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    LocationManager.FUSED_PROVIDER in enabledProviders -> LocationManager.FUSED_PROVIDER
                 hasFine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
                 manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
                 else -> null
@@ -2372,6 +2680,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (provider == null) {
             updateLocationVerificationStatus(null, "Không thể xác định vị trí GPS. Nhập tọa độ hoặc bật dịch vụ vị trí.")
+            finishProjectPinLocationSelection(
+                null,
+                "Không thể xác định vị trí GPS. Bật dịch vụ vị trí hoặc chọn điểm trên bản đồ."
+            )
             AlertDialog.Builder(this)
                 .setTitle("Vị trí đang tắt / Không khả dụng")
                 .setMessage("Bật dịch vụ vị trí hoặc tự chọn vị trí. Ứng dụng không tự thay bằng tọa độ Đà Nẵng.")
@@ -2398,13 +2710,17 @@ class MainActivity : AppCompatActivity() {
                 locationRequestCancellation = null
                 cancellation.cancel()
                 updateLocationVerificationStatus(null, "Lấy vị trí quá thời gian. Hãy thử lại hoặc nhập tọa độ.")
+                finishProjectPinLocationSelection(
+                    null,
+                    "Lấy vị trí quá thời gian. Hãy thử lại hoặc chọn điểm trên bản đồ."
+                )
             }
         }, 15_000L)
         try {
             manager.getCurrentLocation(provider, cancellation, mainExecutor) { location ->
                 if (locationRequestCancellation !== cancellation) return@getCurrentLocation
                 locationRequestCancellation = null
-                if (location == null) {
+                if (location == null || !isRecentLocation(location)) {
                     val cached = lastKnownLocation()
                     if (cached != null) {
                         isManualLocation = false
@@ -2413,12 +2729,17 @@ class MainActivity : AppCompatActivity() {
                             .remove(manualLocationKey())
                             .apply()
                         updateLocationVerificationStatus(cached)
+                        finishProjectPinLocationSelection(cached)
                         setupMap()
                         Toast.makeText(this@MainActivity, "Đã cập nhật vị trí thiết bị hiện tại", Toast.LENGTH_SHORT).show()
                     } else {
                         updateLocationVerificationStatus(
                             null,
                             "Không nhận được vị trí GPS. Hãy thử lại hoặc chọn tọa độ thủ công."
+                        )
+                        finishProjectPinLocationSelection(
+                            null,
+                            "Không nhận được GPS. Hãy thử lại hoặc chọn điểm trên bản đồ."
                         )
                         AlertDialog.Builder(this@MainActivity)
                             .setTitle("Không tìm thấy vị trí GPS")
@@ -2434,15 +2755,18 @@ class MainActivity : AppCompatActivity() {
                         .remove(manualLocationKey())
                         .apply()
                     updateLocationVerificationStatus(location)
+                    finishProjectPinLocationSelection(location)
                     setupMap()
                 }
             }
         } catch (_: SecurityException) {
             locationRequestCancellation = null
             updateLocationVerificationStatus(null, "Quyền vị trí đã bị thu hồi. Hãy cấp quyền rồi thử lại.")
+            finishProjectPinLocationSelection(null, "Quyền vị trí đã bị thu hồi. Hãy cấp quyền rồi thử lại.")
         } catch (_: IllegalArgumentException) {
             locationRequestCancellation = null
             updateLocationVerificationStatus(null, "Nhà cung cấp vị trí hiện không khả dụng.")
+            finishProjectPinLocationSelection(null, "Nhà cung cấp vị trí hiện không khả dụng.")
         }
     }
 
@@ -2458,6 +2782,7 @@ class MainActivity : AppCompatActivity() {
                     .remove(manualLocationKey())
                     .apply()
                 updateLocationVerificationStatus(location)
+                finishProjectPinLocationSelection(location)
                 setupMap()
             }
         }
@@ -2470,6 +2795,10 @@ class MainActivity : AppCompatActivity() {
                         removeLegacyLocationUpdates(listener)
                         legacyLocationListener = null
                         updateLocationVerificationStatus(null, "Chưa nhận được GPS. Thử lại hoặc nhập tọa độ thủ công.")
+                        finishProjectPinLocationSelection(
+                            null,
+                            "Chưa nhận được GPS. Thử lại hoặc chọn điểm trên bản đồ."
+                        )
                     }
                 },
                 LEGACY_LOCATION_TIMEOUT_TOKEN,
@@ -2478,9 +2807,11 @@ class MainActivity : AppCompatActivity() {
         } catch (_: SecurityException) {
             legacyLocationListener = null
             updateLocationVerificationStatus(null, "Quyền vị trí đã bị thu hồi. Hãy cấp quyền rồi thử lại.")
+            finishProjectPinLocationSelection(null, "Quyền vị trí đã bị thu hồi. Hãy cấp quyền rồi thử lại.")
         } catch (_: IllegalArgumentException) {
             legacyLocationListener = null
             updateLocationVerificationStatus(null, "Nhà cung cấp vị trí hiện không khả dụng.")
+            finishProjectPinLocationSelection(null, "Nhà cung cấp vị trí hiện không khả dụng.")
         }
     }
 
@@ -2743,7 +3074,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        if (key == "quoc@gmail.com" || key == "quocdev") {
+        if (key == "quoc.le@devspot.demo" || key == "quoc@gmail.com" || key == "quocdev") {
             return UserProfile(
                 email = key,
                 fullName = "Lê Anh Quốc",
@@ -2757,28 +3088,60 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        if (key == "minh.tran@nexusai.demo") {
+            return UserProfile(
+                email = key,
+                fullName = "Trần Minh",
+                role = "Recruiter",
+                universityOrCompany = "Nexus AI Labs Vietnam",
+                majorOrIndustry = "🏢 Doanh nghiệp Công nghệ • Đà Nẵng",
+                bio = "Phòng nghiên cứu và phát triển AI, IoT tại Đà Nẵng. Kết nối và phát triển nhân tài công nghệ trẻ. Khám phá các dự án nổi bật, cơ hội thực tập và vị trí đang tuyển quanh khu vực.",
+                githubUrl = "",
+                portfolioUrl = "",
+                sysId = "NEXUS-RECRUITER"
+            )
+        }
+
         return UserProfile(
             email = key,
-            fullName = if (key.isNotEmpty() && key.contains("@")) key.substringBefore("@").replaceFirstChar { it.uppercase() } else "Người dùng mới",
+            fullName = if (key.isNotEmpty() && key.contains("@")) repairMojibake(key.substringBefore("@").replaceFirstChar { it.uppercase() }) else "Người dùng mới",
             role = if (recruiterMode) "Recruiter" else "Creator",
-            universityOrCompany = if (recruiterMode) "Doanh nghiệp mới" else "Chưa cập nhật trường học",
-            majorOrIndustry = if (recruiterMode) "Doanh nghiệp công nghệ" else "Sinh viên / Developer",
-            bio = "Hồ sơ mới tạo. Mời bạn bấm 'Chỉnh sửa hồ sơ' để hoàn thiện thông tin cá nhân!",
+            universityOrCompany = if (recruiterMode) "Nexus AI Labs Vietnam" else "Chưa cập nhật trường học",
+            majorOrIndustry = if (recruiterMode) "🏢 Doanh nghiệp Công nghệ • Đà Nẵng" else "Sinh viên / Developer",
+            bio = if (recruiterMode) "Kết nối và phát triển nhân tài công nghệ trẻ." else "Hồ sơ mới tạo. Mời bạn bấm 'Chỉnh sửa hồ sơ' để hoàn thiện thông tin cá nhân!",
             githubUrl = "",
             portfolioUrl = "",
             sysId = "DEV-${(1000..9999).random()}"
         )
     }
 
-    private fun repairMojibake(value: String): String {
-        val markers = setOf('Ã', 'Â', 'Ä', 'Å', 'á')
-        if (value.any { it.code > 0xFF } || value.none { it in markers }) return value
-
-        val decoded = String(value.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8)
-        return decoded.takeIf {
-            '\uFFFD' !in it && it.count { character -> character in markers } <
-                value.count { character -> character in markers }
-        } ?: value
+    private fun repairMojibake(value: String?): String {
+        if (value.isNullOrEmpty()) return ""
+        val mojibakeMarkers = arrayOf("Ã", "Â", "áº", "á»", "Ä", "Æ", "Å", "ï¿½")
+        if (mojibakeMarkers.none { value.contains(it) }) {
+            return value
+        }
+        return try {
+            val bytes = value.toByteArray(Charsets.ISO_8859_1)
+            val decoded = String(bytes, Charsets.UTF_8)
+            if (decoded.contains("\uFFFD") || decoded.length >= value.length) {
+                try {
+                    val bytes1252 = value.toByteArray(charset("Windows-1252"))
+                    val decoded1252 = String(bytes1252, Charsets.UTF_8)
+                    if (!decoded1252.contains("\uFFFD") && decoded1252.length < value.length) {
+                        decoded1252
+                    } else {
+                        decoded
+                    }
+                } catch (_: Exception) {
+                    decoded
+                }
+            } else {
+                decoded
+            }
+        } catch (_: Exception) {
+            value
+        }
     }
 
     private fun saveUserProfile(profile: UserProfile) {
@@ -2803,15 +3166,25 @@ class MainActivity : AppCompatActivity() {
 
         when (layout) {
             R.layout.fragment_creator_profile -> {
-                findViewById<TextView>(R.id.tvProfileName)?.text = "${profile.fullName} ✔"
+                val cleanName = repairMojibake(profile.fullName)
+                val cleanUniv = repairMojibake(profile.universityOrCompany)
+                val cleanMajor = repairMojibake(profile.majorOrIndustry)
+                val cleanBio = repairMojibake(profile.bio)
+
+                findViewById<TextView>(R.id.tvProfileName)?.text = "$cleanName ✔"
                 val emailHandle = if (email.contains("@")) email.substringBefore("@") else email
-                findViewById<TextView>(R.id.tvRoleMajor)?.text = "@$emailHandle • ${profile.majorOrIndustry}"
-                findViewById<TextView>(R.id.tvUniversityTag)?.text = "🎓 ${profile.universityOrCompany}"
-                findViewById<TextView>(R.id.tvBio)?.text = "\"${profile.bio}\""
+                findViewById<TextView>(R.id.tvRoleMajor)?.text = "@$emailHandle • $cleanMajor"
+                findViewById<TextView>(R.id.tvUniversityTag)?.text = "🎓 $cleanUniv"
+                findViewById<TextView>(R.id.tvBio)?.text = "\"$cleanBio\""
             }
 
             R.layout.fragment_edit_profile -> {
-                findViewById<TextView>(R.id.tvProfileName)?.text = profile.fullName
+                val cleanName = repairMojibake(profile.fullName)
+                val cleanUniv = repairMojibake(profile.universityOrCompany)
+                val cleanMajor = repairMojibake(profile.majorOrIndustry)
+                val cleanBio = repairMojibake(profile.bio)
+
+                findViewById<TextView>(R.id.tvProfileName)?.text = cleanName
                 findViewById<TextView>(R.id.tvSysId)?.text = "● SYS_ID: ${profile.sysId}"
 
                 val etName = findViewById<EditText>(R.id.etFullName)
@@ -2821,10 +3194,10 @@ class MainActivity : AppCompatActivity() {
                 val etGithub = findViewById<EditText>(R.id.etGithubUrl)
                 val etPort = findViewById<EditText>(R.id.etPortfolioUrl)
 
-                etName?.setText(profile.fullName)
-                etUniv?.setText(profile.universityOrCompany)
-                etMajor?.setText(profile.majorOrIndustry)
-                etBio?.setText(profile.bio)
+                etName?.setText(cleanName)
+                etUniv?.setText(cleanUniv)
+                etMajor?.setText(cleanMajor)
+                etBio?.setText(cleanBio)
                 etGithub?.setText(profile.githubUrl)
                 etPort?.setText(profile.portfolioUrl)
 
@@ -2856,12 +3229,40 @@ class MainActivity : AppCompatActivity() {
             }
 
             R.layout.activity_company_profile -> {
-                findViewById<TextView>(R.id.tvCompanyName)?.text = profile.universityOrCompany
-                findViewById<TextView>(R.id.tvCompanyIndustry)?.text = profile.majorOrIndustry
-                findViewById<TextView>(R.id.tvCompanyBio)?.text = profile.bio
+                val isRecruiter = recruiterMode || profile.role.equals("Recruiter", ignoreCase = true)
+                val compName = if (isRecruiter && profile.universityOrCompany.isNotBlank() && !profile.universityOrCompany.contains("trường học")) {
+                    profile.universityOrCompany
+                } else {
+                    "Nexus AI Labs Vietnam"
+                }
+                val compIndustry = if (isRecruiter && profile.majorOrIndustry.isNotBlank() && !profile.majorOrIndustry.contains("Sinh viên")) {
+                    profile.majorOrIndustry
+                } else {
+                    "🏢 Doanh nghiệp Công nghệ • Đà Nẵng"
+                }
+                val compBio = if (isRecruiter && profile.bio.isNotBlank() && !profile.bio.contains("Hồ sơ mới")) {
+                    profile.bio
+                } else {
+                    "Phòng nghiên cứu và phát triển AI, IoT tại Đà Nẵng. Kết nối và phát triển nhân tài công nghệ trẻ. Khám phá các dự án nổi bật, cơ hội thực tập và vị trí đang tuyển quanh khu vực."
+                }
+                val repName = if (profile.fullName.isNotBlank() && !profile.fullName.contains("Người dùng")) {
+                    profile.fullName
+                } else {
+                    "Trần Minh"
+                }
+
+                findViewById<TextView>(R.id.tvCompanyName)?.text = repairMojibake(compName)
+                findViewById<TextView>(R.id.tvCompanyIndustry)?.text = repairMojibake(compIndustry)
+                findViewById<TextView>(R.id.tvCompanyRep)?.text = "👤 Đại diện tuyển dụng: ${repairMojibake(repName)} • Talent Partner"
+                findViewById<TextView>(R.id.tvCompanyAddress)?.text = "📍 Địa chỉ: Khu Công Nghệ Cao, Đà Nẵng • Quy mô: 50-100 nhân sự"
+                findViewById<TextView>(R.id.tvCompanyBio)?.text = repairMojibake(compBio)
+                findViewById<TextView>(R.id.tvCompanyJobs)?.text = "• Android Developer Intern (Kotlin / Jetpack)\n• AI Research Engineer Intern (Python / PyTorch)\n• Backend Developer Fresher (ASP.NET Core / C#)"
 
                 bind(R.id.btnEditCompany) {
                     showScreen(R.layout.fragment_edit_profile)
+                }
+                bind(R.id.btnCompanySettings) {
+                    showScreen(R.layout.fragment_system_settings)
                 }
             }
         }
@@ -2944,7 +3345,9 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: RowHolder, position: Int) {
             val row = rows[position]
-            holder.label.text = "${row.title}\n${row.subtitle}"
+            val cleanTitle = (context as? MainActivity)?.repairMojibake(row.title) ?: row.title
+            val cleanSubtitle = (context as? MainActivity)?.repairMojibake(row.subtitle) ?: row.subtitle
+            holder.label.text = "$cleanTitle\n$cleanSubtitle"
             holder.label.setOnClickListener { onClick(row) }
         }
 

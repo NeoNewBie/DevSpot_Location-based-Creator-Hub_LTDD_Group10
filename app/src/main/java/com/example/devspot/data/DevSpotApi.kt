@@ -125,7 +125,10 @@ data class InterviewDto(
     val salaryOffer: String? = null,
     val note: String? = null,
     val status: String = "Pending",
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    val recruiterName: String? = null,
+    val creatorName: String? = null,
+    val projectTitle: String? = null
 )
 
 data class CreateInterviewRequest(

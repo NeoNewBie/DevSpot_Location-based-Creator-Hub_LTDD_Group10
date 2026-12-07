@@ -133,6 +133,21 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tvLocationStatus" />
 
+    <TextView
+        android:id="@+id/tvMapPinLegend"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="#CC1A1A24"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:text="🟣 Của bạn • 🔵 Cộng đồng • 🟢 Vị trí"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvMapDemoBadge" />
+
     <!-- NÚT ĐỊNH VỊ VỊ TRÍ HIỆN TẠI (Google Maps Style My Location Button) -->
     <LinearLayout
         android:id="@+id/btnMyLocation"
