@@ -2076,11 +2076,77 @@ class MainActivity : AppCompatActivity() {
     private fun showInterviewInvite(creator: DemoCreator?) {
         selectedApiProject = null
         selectedInterviewCreatorId = null
+        selectedInterviewCreatorName = null
+        selectedInterviewCreatorDescription = null
         selectedInterviewId = null
         selectedDemoCreator = creator ?: selectedDemoCreator
         selectedDemoProject = demoProjects.firstOrNull { it.creatorId == selectedDemoCreator.id }
             ?: selectedDemoProject
-        showScreen(R.layout.activity_interview_dispatch)
+        if (!recruiterMode || currentUserId == null) {
+            Toast.makeText(this, "Hãy đăng nhập bằng tài khoản Recruiter để mời phỏng vấn.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val targetCreator = selectedDemoCreator
+        val targetProject = selectedDemoProject
+        lifecycleScope.launch {
+            try {
+                val creatorResponse = DevSpotApiClient.service.getCreators()
+                if (!creatorResponse.isSuccessful) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Không tải được hồ sơ Creator (HTTP ${creatorResponse.code()}).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val apiCreator = creatorResponse.body().orEmpty().firstOrNull {
+                    it.fullName.trim().equals(targetCreator.name.trim(), ignoreCase = true)
+                }
+                if (apiCreator == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Hồ sơ ${targetCreator.name} chưa liên kết tài khoản Creator trên máy chủ.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+
+                val projectResponse = DevSpotApiClient.service.getCreatorProjects(apiCreator.userId)
+                if (!projectResponse.isSuccessful) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Không tải được dự án của ${apiCreator.fullName} (HTTP ${projectResponse.code()}).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val apiProject = projectResponse.body().orEmpty().firstOrNull {
+                    it.title.trim().equals(targetProject.title.trim(), ignoreCase = true)
+                }
+                if (apiProject == null || apiProject.creatorId != apiCreator.userId) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Không tìm thấy dự án thật của ${apiCreator.fullName}; chưa thể gửi lời mời.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+
+                selectedApiProject = apiProject
+                selectedInterviewCreatorId = apiCreator.userId
+                selectedInterviewCreatorName = apiCreator.fullName
+                selectedInterviewCreatorDescription = listOfNotNull(apiCreator.headline, apiCreator.school)
+                    .joinToString(" • ")
+                showScreen(R.layout.activity_interview_dispatch)
+            } catch (exception: java.io.IOException) {
+                Toast.makeText(
+                    this@MainActivity,
+                    exception.localizedMessage ?: "Không kết nối được máy chủ để tải Creator và dự án.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun openChatWith(creator: DemoCreator, preview: String) {
