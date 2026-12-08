@@ -39,6 +39,16 @@ BEGIN
     );
 END;
 
+IF OBJECT_ID(N'dbo.UserPasswordResetTokens', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.UserPasswordResetTokens (
+        UserId    INT PRIMARY KEY REFERENCES dbo.Users(UserId) ON DELETE CASCADE,
+        TokenHash BINARY(32) NOT NULL UNIQUE,
+        ExpiresAt DATETIME2 NOT NULL,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_UserPasswordResetTokens_CreatedAt DEFAULT SYSUTCDATETIME()
+    );
+END;
+
 IF OBJECT_ID(N'dbo.CreatorProfiles', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.CreatorProfiles (
@@ -269,7 +279,13 @@ FROM (VALUES
     (N'tuan.kiet@devspot.demo', N'Nguyễn Tuấn Kiệt', 'Creator'),
     (N'mai.lan@devspot.demo', N'Trần Mai Lan', 'Creator'),
     (N'minh.tran@nexusai.demo', N'Trần Minh', 'Recruiter'),
-    (N'anh.nguyen@devspot.demo', N'Nguyễn Hoàng Anh', 'Creator')
+    (N'anh.nguyen@devspot.demo', N'Nguyễn Hoàng Anh', 'Creator'),
+    (N'gia.han@devspot.demo', N'Trần Gia Hân', 'Creator'),
+    (N'pham.minh.an@devspot.demo', N'Phạm Minh An', 'Creator'),
+    (N'hoang.duc.nam@devspot.demo', N'Hoàng Đức Nam', 'Creator'),
+    (N'vu.phuong.thao@devspot.demo', N'Vũ Phương Thảo', 'Creator'),
+    (N'dang.quoc.bao@devspot.demo', N'Đặng Quốc Bảo', 'Creator'),
+    (N'bui.khanh.linh@devspot.demo', N'Bùi Khánh Linh', 'Creator')
 ) AS seed(Email, FullName, Role)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.Users u WHERE u.Email = seed.Email);
 
@@ -305,7 +321,31 @@ FROM (VALUES
     (N'anh.nguyen@devspot.demo', N'HoangAnh', N'Backend Developer',
      N'Quan tâm đến API, dữ liệu không gian và hệ thống có khả năng mở rộng.',
      N'ĐH Bách khoa Đà Nẵng', N'Công nghệ thông tin', N'Đà Nẵng', 16.047100, 108.220800,
-     N'https://github.com/hoanganh', 1, 'Area')
+     N'https://github.com/hoanganh', 1, 'Area'),
+    (N'gia.han@devspot.demo', N'GiaHan', N'Sinh viên Software Engineering',
+     N'Xây dựng giải pháp IoT cho khuôn viên thông minh và hệ thống cảm biến.',
+     N'Đại học Duy Tân', N'Kỹ thuật phần mềm', N'Đà Nẵng', 16.029500, 108.221000,
+     N'https://github.com/gia-han', 1, 'Area'),
+    (N'pham.minh.an@devspot.demo', N'PhamMinhAn', N'AI/ML Developer',
+     N'Quan tâm đến machine learning, xử lý ngôn ngữ và sản phẩm AI hữu ích.',
+     N'Đại học Bách khoa Đà Nẵng', N'Công nghệ thông tin', N'Đà Nẵng', 16.073200, 108.149800,
+     N'https://github.com/minh-an', 1, 'Area'),
+    (N'hoang.duc.nam@devspot.demo', N'HoangDucNam', N'Embedded Systems Engineer',
+     N'Chuyên về vi điều khiển, mạng cảm biến không dây LoRaWAN và hệ thống năng lượng xanh.',
+     N'Đại học Bách khoa Đà Nẵng', N'Kỹ thuật máy tính', N'Đà Nẵng', 16.074000, 108.150500,
+     N'https://github.com/duc-nam', 1, 'Area'),
+    (N'vu.phuong.thao@devspot.demo', N'VuPhuongThao', N'Full-Stack Web Developer',
+     N'Yêu thích xây dựng Web App hiện đại, giao diện mượt mà và kết nối API nhanh chóng.',
+     N'ĐH Sư phạm Kỹ thuật Đà Nẵng', N'Công nghệ thông tin', N'Đà Nẵng', 16.075900, 108.153400,
+     N'https://github.com/phuong-thao', 1, 'Area'),
+    (N'dang.quoc.bao@devspot.demo', N'DangQuocBao', N'Game & AR/VR Developer',
+     N'Phát triển các trải nghiệm tương tác thực tế ảo tăng cường trên di động.',
+     N'Đại học FPT Đà Nẵng', N'Phát triển phần mềm', N'Đà Nẵng', 16.030600, 108.242200,
+     N'https://github.com/quoc-bao', 1, 'Area'),
+    (N'bui.khanh.linh@devspot.demo', N'BuiKhanhLinh', N'Mobile & Cloud Developer',
+     N'Xây dựng ứng dụng đa nền tảng kết hợp hệ thống điện toán đám mây cho sinh viên.',
+     N'ĐH CNTT & TT Việt - Hàn (VKU)', N'Công nghệ thông tin', N'Đà Nẵng', 15.974000, 108.249000,
+     N'https://github.com/khanh-linh', 1, 'Area')
 ) AS seed(Email, Username, Headline, Bio, School, Major, Location, Latitude, Longitude, GithubUrl, OpenToWork, LocationPrivacy)
 JOIN dbo.Users u ON u.Email = seed.Email
 WHERE NOT EXISTS (SELECT 1 FROM dbo.CreatorProfiles p WHERE p.UserId = u.UserId);
@@ -360,7 +400,37 @@ FROM (VALUES
      N'Khám phá Creator và dự án theo bán kính.',
      N'API tìm kiếm dự án theo kỹ năng và tọa độ địa lý, hỗ trợ bản đồ cộng đồng.',
      N'https://github.com/hoanganh/geo-radar', N'https://example.com/radar-demo',
-     N'Hải Châu, Đà Nẵng', 16.047100, 108.220800, 'Area')
+     N'Hải Châu, Đà Nẵng', 16.047100, 108.220800, 'Area'),
+    (N'gia.han@devspot.demo', N'Smart Campus Monitor',
+     N'Theo dõi môi trường khuôn viên theo thời gian thực.',
+     N'Ứng dụng Android hiển thị dữ liệu cảm biến MQTT và cảnh báo chất lượng không khí.',
+     N'https://github.com/gia-han/smart-campus', N'https://example.com/campus-monitor-demo',
+     N'Đại học Duy Tân, Đà Nẵng', 16.029500, 108.221000, 'Area'),
+    (N'pham.minh.an@devspot.demo', N'AI Mentor Mini',
+     N'Trợ lý AI giúp sinh viên tìm lộ trình học phù hợp.',
+     N'Ứng dụng mẫu sử dụng mô hình AI để đề xuất lộ trình học và tài liệu tham khảo.',
+     N'https://github.com/minh-an/ai-mentor-mini', N'https://example.com/ai-mentor-demo',
+     N'Đà Nẵng', 16.073200, 108.149800, 'Area'),
+    (N'hoang.duc.nam@devspot.demo', N'EcoWaste Sensor System',
+     N'Giám sát thùng rác thông minh bằng cảm biến LoRaWAN.',
+     N'Hệ thống nhúng theo dõi dung lượng thùng rác và gửi trạng thái về dashboard.',
+     N'https://github.com/duc-nam/ecowaste-sensor', N'https://example.com/ecowaste-demo',
+     N'Đà Nẵng', 16.074000, 108.150500, 'Area'),
+    (N'vu.phuong.thao@devspot.demo', N'Student Career Matching AI',
+     N'Đề xuất cơ hội thực tập theo kỹ năng sinh viên.',
+     N'Web app phân tích hồ sơ kỹ năng và gợi ý công việc phù hợp.',
+     N'https://github.com/phuong-thao/career-matching', N'https://example.com/career-matching-demo',
+     N'Đà Nẵng', 16.075900, 108.153400, 'Area'),
+    (N'dang.quoc.bao@devspot.demo', N'Augmented Campus Tour (AR)',
+     N'Tham quan khuôn viên tương tác bằng AR.',
+     N'Ứng dụng di động dùng ARCore để hiển thị các điểm tham quan và thông tin trường học.',
+     N'https://github.com/quoc-bao/campus-tour-ar', N'https://example.com/campus-tour-demo',
+     N'Đà Nẵng', 16.030600, 108.242200, 'Area'),
+    (N'bui.khanh.linh@devspot.demo', N'Automated Lab Booking System',
+     N'Đăng ký và quản lý phòng thí nghiệm trực tuyến.',
+     N'Hệ thống đa nền tảng giúp sinh viên đặt lịch và theo dõi phòng thí nghiệm.',
+     N'https://github.com/khanh-linh/lab-booking', N'https://example.com/lab-booking-demo',
+     N'Đà Nẵng', 15.974000, 108.249000, 'Area')
 ) AS seed(Email, Title, Tagline, Description, RepositoryUrl, DemoUrl, Location, Latitude, Longitude, LocationPrivacy)
 JOIN dbo.CreatorProfiles cp
     ON cp.UserId = (SELECT u.UserId FROM dbo.Users u WHERE u.Email = seed.Email)

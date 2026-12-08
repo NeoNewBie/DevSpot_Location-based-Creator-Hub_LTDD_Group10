@@ -10,7 +10,8 @@ android {
 
     defaultConfig {
         applicationId = "com.example.devspot"
-        minSdk = 37
+        // Keep the app installable on commonly used Android versions.
+        minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"

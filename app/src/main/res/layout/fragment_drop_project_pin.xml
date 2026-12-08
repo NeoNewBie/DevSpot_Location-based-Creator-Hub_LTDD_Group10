@@ -85,7 +85,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="📍 TỌA ĐỘ RADAR GPS"
+                        android:text="📍 VỊ TRÍ HIỂN THỊ DỰ ÁN"
                         android:textColor="#00F3FF"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -94,30 +94,96 @@
                         android:id="@+id/tvLockStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="ĐÃ KHÓA TỌA ĐỘ"
-                        android:textColor="#00FF66"
+                        android:text="CHƯA CHỌN"
+                        android:textColor="#FFD166"
                         android:textSize="10sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/tvCoordinates"
+                    android:id="@+id/tvProjectLocationHint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="16.0759° N, 108.1534° E"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp"
+                    android:text="Chạm vào bản đồ để đặt ghim. Bản đồ đang xem khu vực Đà Nẵng mặc định, không phải vị trí GPS của bạn."
+                    android:textColor="#A0A0B0"
+                    android:textSize="12sp" />
+
+                <org.osmdroid.views.MapView
+                    android:id="@+id/projectLocationMap"
+                    android:layout_width="match_parent"
+                    android:layout_height="220dp"
+                    android:layout_marginTop="10dp"
+                    android:contentDescription="Bản đồ chọn vị trí dự án" />
+
+                <Button
+                    android:id="@+id/btnUseCurrentLocationForProject"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="#00FF66"
+                    android:text="SỬ DỤNG VỊ TRÍ HIỆN TẠI"
+                    android:textColor="#000000"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/tvLocationName"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Khu vực ĐH Sư phạm Kỹ thuật Đà Nẵng (UD-UTE)"
+                    android:gravity="end"
+                    android:text="© OpenStreetMap contributors"
                     android:textColor="#A0A0B0"
-                    android:textSize="12sp" />
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Hoặc nhập tọa độ (vĩ độ, kinh độ)"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etProjectLatitude"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:background="#0F0F15"
+                        android:hint="Vĩ độ (vd. 16.0759)"
+                        android:inputType="numberDecimal|numberSigned"
+                        android:paddingHorizontal="10dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#777783"
+                        android:textSize="13sp" />
+
+                    <EditText
+                        android:id="@+id/etProjectLongitude"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="#0F0F15"
+                        android:hint="Kinh độ (vd. 108.1534)"
+                        android:inputType="numberDecimal|numberSigned"
+                        android:paddingHorizontal="10dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#777783"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Ghim chỉ hiện trên Radar khi quyền riêng tư vị trí không đặt là Ẩn."
+                    android:textColor="#A0A0B0"
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <!-- 1. TÊN DỰ ÁN -->
@@ -268,6 +334,7 @@
                     android:tint="#00F3FF" />
 
                 <TextView
+                    android:id="@+id/tvScreenshotSelection"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"

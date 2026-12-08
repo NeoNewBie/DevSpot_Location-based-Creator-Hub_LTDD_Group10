@@ -74,6 +74,7 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvFilterAll"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="#00FF66"
@@ -85,6 +86,7 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/tvFilterUnread"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -96,6 +98,7 @@
                     android:textSize="12sp" />
 
                 <TextView
+                    android:id="@+id/tvFilterInterview"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -107,6 +110,7 @@
                     android:textSize="12sp" />
 
                 <TextView
+                    android:id="@+id/tvFilterOffer"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -118,6 +122,19 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </HorizontalScrollView>
+
+        <EditText
+            android:id="@+id/etSearchMessages"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="#1A1A24"
+            android:hint="Tìm trong hộp thư..."
+            android:inputType="text"
+            android:paddingHorizontal="12dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#A0A0B0"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- 2. DANH SÁCH HỘP THƯ (RecyclerView) -->
