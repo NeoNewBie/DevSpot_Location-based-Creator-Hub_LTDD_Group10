@@ -63,16 +63,39 @@
                 android:src="@android:drawable/ic_dialog_email"
                 android:tint="#00FF66" />
 
-            <ImageView
+            <FrameLayout
                 android:id="@+id/btnHomeNotifications"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="6dp"
-                android:background="#1A1A24"
+                android:clickable="true"
                 android:contentDescription="Thông báo"
-                android:padding="7dp"
-                android:src="@android:drawable/ic_popup_reminder"
-                android:tint="#00F3FF" />
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center"
+                    android:background="#1A1A24"
+                    android:padding="7dp"
+                    android:src="@android:drawable/ic_popup_reminder"
+                    android:tint="#00F3FF" />
+
+                <TextView
+                    android:id="@+id/tvNotificationBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="16dp"
+                    android:layout_gravity="top|end"
+                    android:background="#FF3B30"
+                    android:gravity="center"
+                    android:minWidth="16dp"
+                    android:paddingHorizontal="4dp"
+                    android:text="0"
+                    android:textColor="#FFFFFF"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/btnHomeSettings"

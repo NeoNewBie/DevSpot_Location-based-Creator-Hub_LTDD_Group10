@@ -129,6 +129,7 @@
                 android:layout_height="48dp"
                 android:layout_weight="1"
                 android:background="#1A1A24"
+                android:clickable="true"
                 android:drawableStart="@android:drawable/ic_menu_today"
                 android:drawablePadding="8dp"
                 android:focusable="false"
@@ -145,15 +146,25 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:background="#1A1A24"
+                android:clickable="true"
                 android:drawableStart="@android:drawable/ic_menu_recent_history"
                 android:drawablePadding="8dp"
                 android:focusable="false"
-                android:hint="09:30 - 10:30"
+                android:hint="Chọn giờ (HH:mm)"
                 android:paddingHorizontal="12dp"
                 android:textColor="#FFFFFF"
                 android:textColorHint="#A0A0B0"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvScheduleWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="#FF5252"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <!-- 4. ĐỊA ĐIỂM & MỨC ĐÃI NGỘ ĐỀ XUẤT -->
         <TextView
