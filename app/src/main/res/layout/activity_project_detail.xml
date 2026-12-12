@@ -319,6 +319,39 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Quản lý dự án (chỉ hiển thị cho chính tác giả) -->
+        <LinearLayout
+            android:id="@+id/layoutOwnerProjectActions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btnEditMyProject"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E3A5F"
+                android:text="✏️ Sửa dự án"
+                android:textAllCaps="false"
+                android:textColor="#00F3FF"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnDeleteMyProject"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#4A1E24"
+                android:text="🗑 Xóa dự án"
+                android:textAllCaps="false"
+                android:textColor="#FF6B6B"
+                android:textSize="13sp" />
+        </LinearLayout>
+
         <!-- Spacer -->
         <View
             android:layout_width="match_parent"

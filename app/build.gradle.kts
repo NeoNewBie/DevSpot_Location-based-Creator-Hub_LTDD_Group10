@@ -74,3 +74,32 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2")
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.6.2")
 }
+
+val devEnvScriptPath = rootProject.file("scripts/prepare-dev-env.ps1").absolutePath
+val devEnvRootPath = rootProject.projectDir.absolutePath
+val shouldRunDevEnv = providers.gradleProperty("devspotAutoStart")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(true)
+    .get() &&
+    System.getProperty("os.name").lowercase().contains("windows") &&
+    rootProject.file("scripts/prepare-dev-env.ps1").exists()
+
+val prepareDevEnv = tasks.register<Exec>("prepareDevEnv") {
+    enabled = shouldRunDevEnv
+    outputs.upToDateWhen { false }
+    isIgnoreExitValue = true
+    commandLine(
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        devEnvScriptPath,
+        "-ProjectRoot",
+        devEnvRootPath
+    )
+}
+
+tasks.matching { it.name == "preDebugBuild" }.configureEach {
+    dependsOn(prepareDevEnv)
+}
