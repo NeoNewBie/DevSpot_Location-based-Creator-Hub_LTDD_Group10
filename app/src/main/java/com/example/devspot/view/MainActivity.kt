@@ -35,6 +35,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RatingBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -60,13 +61,23 @@ import com.example.devspot.data.RegisterRequest
 import com.example.devspot.data.ResetPasswordRequest
 import com.example.devspot.data.SendMessageRequest
 import com.example.devspot.data.UpdateInterviewStatusRequest
+import com.example.devspot.data.UpdateProjectRequest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -102,15 +113,22 @@ class MainActivity : AppCompatActivity() {
     private var locationRequestId = 0
     private val activeLocationCancellations = mutableListOf<CancellationSignal>()
     private var activeLocationListener: LocationListener? = null
+    private var liveLocationListener: LocationListener? = null
+    private var currentLocationMarker: Marker? = null
+    private var miniMapView: MapView? = null
+    private var currentMapCenter: GeoPoint = GeoPoint(16.0759, 108.1534)
+    private var chatPollingJob: Job? = null
     private var selectedPrivacyRadioId: Int? = null
     private var selectedApiProject: com.example.devspot.data.ProjectDto? = null
     private var mapSearchQuery = ""
+    private var selectedRadarTechFilter = ""
     private var inboxFilter = InboxFilter.ALL
     private var inboxSearchQuery = ""
     private var inboxEntries: List<InboxEntry> = emptyList()
     private var mapLoadGeneration = 0
     private var pendingMapFocusProjectId: Int? = null
     private var selectedRadarRadius = 5
+    private var isRadarRadiusFilterActive = false
     private val mapMarkers = mutableListOf<Marker>()
     private val demoCreators = listOf(
         DemoCreator(
@@ -277,9 +295,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawableResource(R.color.bg_dark)
-        Configuration.getInstance().userAgentValue =
-            "${getString(R.string.app_name)}/${BuildConfig.VERSION_NAME} " +
-                "(+https://github.com/NeoNewBie/DevSpot_Location-based-Creator-Hub_LTDD_Group10; $packageName)"
+        val osmConfig = Configuration.getInstance()
+        osmConfig.load(applicationContext, getSharedPreferences("osmdroid_prefs", MODE_PRIVATE))
+        val tileCacheDir = java.io.File(cacheDir, "osmdroid_tiles").apply { mkdirs() }
+        osmConfig.osmdroidBasePath = cacheDir
+        osmConfig.osmdroidTileCache = tileCacheDir
+        osmConfig.userAgentValue = "DevSpot/${BuildConfig.VERSION_NAME} ($packageName)"
         showScreen(R.layout.activity_splash, addToHistory = false)
         mainHandler.postDelayed({
             if (!isFinishing && currentLayout == R.layout.activity_splash) {
@@ -303,30 +324,40 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         activityResumed = true
         mapView?.onResume()
+        miniMapView?.onResume()
         if (currentLayout == R.layout.fragment_creator_home || currentLayout == R.layout.fragment_recruiter_home) {
             setupMap()
             refreshNotificationBadge()
-            val lastFixAge = if (lastVerifiedAtElapsedMs > 0L) {
-                SystemClock.elapsedRealtime() - lastVerifiedAtElapsedMs
-            } else {
-                null
+            if (hasLocationPermission() && !isManualLocation) {
+                startLiveLocationUpdates()
+                val lastFixAge = if (lastVerifiedAtElapsedMs > 0L) {
+                    SystemClock.elapsedRealtime() - lastVerifiedAtElapsedMs
+                } else {
+                    null
+                }
+                if ((lastVerifiedLocation == null || lastFixAge == null || lastFixAge > 60_000L) &&
+                    !isLocationRequestActive()
+                ) {
+                    verifyCurrentLocation()
+                }
             }
-            if (hasLocationPermission() && !isManualLocation &&
-                (lastVerifiedLocation == null || lastFixAge == null || lastFixAge > 60_000L) &&
-                !isLocationRequestActive()
-            ) {
-                verifyCurrentLocation()
-            }
+        } else if (currentLayout == R.layout.activity_chat_detail) {
+            startChatPolling()
         }
     }
 
     override fun onPause() {
         activityResumed = false
+        stopLiveLocationUpdates()
+        stopChatPolling()
         mapView?.onPause()
+        miniMapView?.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
+        stopLiveLocationUpdates()
+        stopChatPolling()
         cancelPendingLocationRequest()
         mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -336,9 +367,14 @@ class MainActivity : AppCompatActivity() {
         if (addToHistory && currentLayout != 0 && currentLayout != layout) {
             navigationHistory.addLast(currentLayout)
         }
+        stopLiveLocationUpdates()
+        stopChatPolling()
         mapView?.onPause()
+        miniMapView?.onPause()
         currentLayout = layout
         mapView = null
+        miniMapView = null
+        currentLocationMarker = null
         setContentView(layout)
         applyWindowInsets()
         bindCommonActions()
@@ -364,9 +400,14 @@ class MainActivity : AppCompatActivity() {
             updateNotificationBadgeUi()
             refreshNotificationBadge()
             requestLocationPermissionIfNeeded()
-            if (hasLocationPermission() && !isManualLocation && lastVerifiedLocation == null) {
-                verifyCurrentLocation()
+            if (hasLocationPermission() && !isManualLocation) {
+                startLiveLocationUpdates()
+                if (lastVerifiedLocation == null) {
+                    verifyCurrentLocation()
+                }
             }
+        } else if (layout == R.layout.activity_chat_detail) {
+            startChatPolling()
         }
     }
 
@@ -413,23 +454,31 @@ class MainActivity : AppCompatActivity() {
         bind(R.id.btnHomeMessages) { openTab(R.layout.fragment_inbox) }
         bind(R.id.btnHomeNotifications) { openTab(R.layout.fragment_signal_stream) }
         bind(R.id.btnHomeSettings) { showScreen(R.layout.fragment_system_settings) }
+        bind(R.id.btnZoomIn) {
+            mapView?.controller?.zoomIn()
+        }
+        bind(R.id.btnZoomOut) {
+            mapView?.controller?.zoomOut()
+        }
         bind(R.id.btnMyLocation) {
             if (!hasLocationPermission()) {
                 locationPermissionRequested = false
                 locationVerificationPending = true
                 requestLocationPermissionIfNeeded()
             } else {
+                isManualLocation = false
+                getSharedPreferences(LOCATION_PREFERENCES, MODE_PRIVATE).edit()
+                    .remove(manualLocationKey())
+                    .apply()
+                startLiveLocationUpdates()
                 verifyCurrentLocation()
                 mapView?.let { map ->
                     val raw = lastVerifiedLocation ?: lastKnownLocation()
                     if (raw != null) {
-                        map.controller.animateTo(GeoPoint(raw.latitude, raw.longitude))
-                        val message = if (isManualLocation) {
-                            "Đã căn giữa bản đồ vào vị trí đã chọn"
-                        } else {
-                            "Đã căn giữa bản đồ vào vị trí GPS hiện tại"
-                        }
-                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                        val target = GeoPoint(raw.latitude, raw.longitude)
+                        currentMapCenter = target
+                        map.controller.animateTo(target)
+                        Toast.makeText(this, "Đã căn giữa bản đồ vào vị trí GPS hiện tại", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, "Đang lấy vị trí hiện tại của thiết bị…", Toast.LENGTH_SHORT).show()
                     }
@@ -758,9 +807,44 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            R.layout.bottom_sheet_filter_radar -> bind(R.id.btnApplyFilter) {
-                Toast.makeText(this, "Bộ lọc đã được áp dụng cho phiên xem trước.", Toast.LENGTH_SHORT).show()
-                goBack()
+            R.layout.bottom_sheet_filter_radar -> {
+                val radiusBar = findViewById<SeekBar>(R.id.sbRadius)
+                val radiusLabel = findViewById<TextView>(R.id.tvRadiusValue)
+                val coverageInfo = findViewById<TextView>(R.id.tvRadiusCoverageInfo)
+                val techInput = findViewById<EditText>(R.id.etFilterTech)
+
+                fun updateRadiusLabels(km: Int) {
+                    radiusLabel?.text = "🎯 BÁN KÍNH RADAR: $km KM"
+                    coverageInfo?.text = when {
+                        km <= 3 -> "Phạm vi: Rất gần vị trí hiện tại của bạn"
+                        km <= 10 -> "Phạm vi: Khu vực quận & các trường đại học lân cận"
+                        else -> "Phạm vi: Mở rộng toàn thành phố"
+                    }
+                }
+
+                radiusBar?.progress = selectedRadarRadius.coerceIn(1, 20)
+                updateRadiusLabels(selectedRadarRadius.coerceIn(1, 20))
+                techInput?.setText(selectedRadarTechFilter)
+                radiusBar?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        updateRadiusLabels(progress.coerceAtLeast(1))
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                })
+
+                bind(R.id.btnApplyFilter) {
+                    selectedRadarRadius = (radiusBar?.progress ?: selectedRadarRadius).coerceAtLeast(1)
+                    selectedRadarTechFilter = techInput?.text?.toString()?.trim().orEmpty()
+                    isRadarRadiusFilterActive = true
+                    val filterSummary = if (selectedRadarTechFilter.isNotBlank()) {
+                        "Đã lọc Radar: ${selectedRadarRadius}km • $selectedRadarTechFilter"
+                    } else {
+                        "Đã lọc Radar trong bán kính ${selectedRadarRadius}km"
+                    }
+                    Toast.makeText(this, filterSummary, Toast.LENGTH_SHORT).show()
+                    goBack()
+                }
             }
 
             R.layout.fragment_creator_profile -> {
@@ -941,8 +1025,23 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 bind(R.id.btnBookmark) { toggleBookmark() }
-                bind(R.id.btnLikeProject) { toggleButton(R.id.btnLikeProject, "♡ Thích", "♥ Đã thích") }
-                bind(R.id.btnFollowCreator) { toggleButton(R.id.btnFollowCreator, "＋ Theo dõi", "✓ Đang theo dõi") }
+                bind(R.id.btnLikeProject) { toggleProjectLike() }
+                bind(R.id.btnFollowCreator) { toggleProjectAuthorFollow() }
+                bind(R.id.btnOpenGithub) {
+                    val url = selectedApiProject?.repositoryUrl?.takeIf { it.isNotBlank() }
+                        ?: "https://github.com/NeoNewBie/DevSpot_Location-based-Creator-Hub_LTDD_Group10"
+                    openExternalUrl(url, "Dự án chưa có liên kết GitHub.")
+                }
+                bind(R.id.btnOpenDemo) {
+                    val url = selectedApiProject?.demoUrl?.takeIf { it.isNotBlank() }
+                    openExternalUrl(url, "Dự án chưa có liên kết Live Demo.")
+                }
+                bind(R.id.btnEditMyProject) {
+                    selectedApiProject?.let(::showEditProjectDialog)
+                }
+                bind(R.id.btnDeleteMyProject) {
+                    selectedApiProject?.let(::confirmDeleteProject)
+                }
                 bind(R.id.btnOpenComments) {
                     findViewById<EditText>(R.id.etProjectComment)?.apply {
                         requestFocus()
@@ -1197,6 +1296,8 @@ class MainActivity : AppCompatActivity() {
             R.layout.activity_project_detail -> {
                 updateProjectDetailFromSelection()
                 updateProjectBookmarkButton()
+                updateProjectSocialButtons()
+                updateOwnerProjectActionsVisibility()
                 renderProjectReviews()
                 renderProjectComments()
             }
@@ -1592,13 +1693,33 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun loadChatMessages() {
+    private fun startChatPolling() {
+        stopChatPolling()
+        if (currentUserId == null || chatPartnerId == null) return
+        chatPollingJob = lifecycleScope.launch {
+            while (isActive && currentLayout == R.layout.activity_chat_detail) {
+                delay(3_000L)
+                if (currentLayout == R.layout.activity_chat_detail) {
+                    loadChatMessages(silent = true)
+                }
+            }
+        }
+    }
+
+    private fun stopChatPolling() {
+        chatPollingJob?.cancel()
+        chatPollingJob = null
+    }
+
+    private fun loadChatMessages(silent: Boolean = false) {
         val userId = currentUserId
         val partnerId = chatPartnerId
         if (userId == null || partnerId == null) {
-            findViewById<RecyclerView>(R.id.rvChatMessages)?.adapter =
-                ChatMessagesAdapter(this, emptyList())
-            findViewById<TextView>(R.id.tvChatStatus)?.text = "Chọn một cuộc trò chuyện đã đồng bộ với máy chủ."
+            if (!silent) {
+                findViewById<RecyclerView>(R.id.rvChatMessages)?.adapter =
+                    ChatMessagesAdapter(this, emptyList())
+                findViewById<TextView>(R.id.tvChatStatus)?.text = "Chọn một cuộc trò chuyện đã đồng bộ với máy chủ."
+            }
             return
         }
 
@@ -1607,8 +1728,10 @@ class MainActivity : AppCompatActivity() {
                 val response = DevSpotApiClient.service.getUserMessages(userId)
                 if (currentLayout != R.layout.activity_chat_detail) return@launch
                 if (!response.isSuccessful) {
-                    findViewById<TextView>(R.id.tvChatStatus)?.text =
-                        "Không tải được tin nhắn (HTTP ${response.code()})."
+                    if (!silent) {
+                        findViewById<TextView>(R.id.tvChatStatus)?.text =
+                            "Không tải được tin nhắn (HTTP ${response.code()})."
+                    }
                     return@launch
                 }
                 val bubbles = response.body().orEmpty()
@@ -1624,15 +1747,20 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 val rv = findViewById<RecyclerView>(R.id.rvChatMessages)
-                rv?.adapter = ChatMessagesAdapter(this@MainActivity, bubbles)
-                if (bubbles.isNotEmpty()) {
-                    rv?.scrollToPosition(bubbles.lastIndex)
+                val existingAdapter = rv?.adapter as? ChatMessagesAdapter
+                if (existingAdapter == null) {
+                    rv?.adapter = ChatMessagesAdapter(this@MainActivity, bubbles)
+                    if (bubbles.isNotEmpty()) {
+                        rv?.scrollToPosition(bubbles.lastIndex)
+                    }
+                } else if (existingAdapter.replaceMessagesIfChanged(bubbles) && bubbles.isNotEmpty()) {
+                    rv.scrollToPosition(bubbles.lastIndex)
                 }
                 findViewById<TextView>(R.id.tvChatEmpty)?.visibility =
                     if (bubbles.isEmpty()) View.VISIBLE else View.GONE
                 findViewById<TextView>(R.id.tvChatStatus)?.text = "Tin nhắn đã đồng bộ với máy chủ."
             } catch (_: Exception) {
-                if (currentLayout == R.layout.activity_chat_detail) {
+                if (!silent && currentLayout == R.layout.activity_chat_detail) {
                     findViewById<TextView>(R.id.tvChatStatus)?.text =
                         "Không kết nối được máy chủ. Tin nhắn chưa được tải."
                 }
@@ -1657,10 +1785,23 @@ class MainActivity : AppCompatActivity() {
 
         mapView = view
         if (activityResumed) view.onResume()
-        view.setTileSource(TileSourceFactory.MAPNIK)
+        view.setUseDataConnection(true)
+        view.setTileSource(devSpotTileSource())
         view.setMultiTouchControls(true)
-        view.controller.setZoom(14.5)
-        view.controller.setCenter(GeoPoint(16.0759, 108.1534))
+        val deviceLoc = if (hasLocationPermission()) lastVerifiedLocation ?: lastKnownLocation() else null
+        val initialCenter = deviceLoc?.let { GeoPoint(it.latitude, it.longitude) } ?: GeoPoint(16.0759, 108.1534)
+        view.controller.setZoom(15.0)
+        view.controller.setCenter(initialCenter)
+        view.post {
+            if (mapView === view) {
+                view.controller.setCenter(initialCenter)
+                view.invalidate()
+            }
+        }
+        if (deviceLoc != null && latitudeInput.text.isNullOrBlank() && longitudeInput.text.isNullOrBlank()) {
+            latitudeInput.setText(String.format(Locale.US, "%.6f", deviceLoc.latitude))
+            longitudeInput.setText(String.format(Locale.US, "%.6f", deviceLoc.longitude))
+        }
 
         val selectionMarker = Marker(view).apply {
             title = "Vị trí dự án đã chọn"
@@ -1836,7 +1977,8 @@ class MainActivity : AppCompatActivity() {
         val isNewMap = mapView !== view
         mapView = view
         if (activityResumed && isNewMap) view.onResume()
-        view.setTileSource(TileSourceFactory.MAPNIK)
+        view.setUseDataConnection(true)
+        view.setTileSource(devSpotTileSource())
         view.setMultiTouchControls(true)
         val hasPermission = hasLocationPermission()
         val rawLocation = if (hasPermission) lastVerifiedLocation ?: lastKnownLocation() else null
@@ -1857,13 +1999,22 @@ class MainActivity : AppCompatActivity() {
             rawLocation != null -> GeoPoint(rawLocation.latitude, rawLocation.longitude)
             else -> GeoPoint(16.0759, 108.1534)
         }
+        currentMapCenter = center
 
         view.controller.setZoom(14.5)
         view.controller.setCenter(center)
-        view.overlays.removeAll { it is Marker }
+        view.post {
+            if (mapView === view && pendingMapFocusProjectId == null) {
+                view.controller.setCenter(currentMapCenter)
+                view.invalidate()
+            }
+        }
+        mapMarkers.clear()
+        view.overlays.removeAll { it is Marker || it is MapEventsOverlay }
+        currentLocationMarker = null
 
         if (rawLocation != null) {
-            view.overlays.add(Marker(view).apply {
+            val locMarker = Marker(view).apply {
                 position = center
                 title = if (isManualLocation) "Vị trí tùy chỉnh" else "📍 VỊ TRÍ HIỆN TẠI CỦA BẠN"
                 snippet = if (isManualLocation) {
@@ -1879,11 +2030,16 @@ class MainActivity : AppCompatActivity() {
                 }
                 icon = currentLocationPinIcon(view)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            })
+            }
+            currentLocationMarker = locMarker
+            view.overlays.add(locMarker)
         }
         val demoPins = demoMapPins()
         demoPins.forEach { pin ->
-            val pinPos = GeoPoint(center.latitude + pin.latitudeOffset, center.longitude + pin.longitudeOffset)
+            val pinPos = GeoPoint(
+                DEFAULT_DANANG_LAT + pin.latitudeOffset,
+                DEFAULT_DANANG_LON + pin.longitudeOffset
+            )
             val marker = Marker(view).apply {
                 position = pinPos
                 title = repairMojibake(pin.item.title)
@@ -1898,8 +2054,8 @@ class MainActivity : AppCompatActivity() {
             mapMarkers.add(marker)
             view.overlays.add(marker)
         }
-        findViewById<TextView>(R.id.tvMapDemoBadge)?.text =
-            "${demoPins.size} ghim đồ án & Creator • Bán kính ${selectedRadarRadius}km"
+        applyMapSearch()
+        setupMiniMap(view, center)
         findViewById<TextView>(R.id.tvTalentCount)?.text =
             "${demoProjects.size} Đồ án & ${demoCreators.size} ứng viên sẵn sàng"
 
@@ -1972,6 +2128,7 @@ class MainActivity : AppCompatActivity() {
                     view.overlays.add(marker)
                 }
                 applyMapSearch()
+                syncMiniMapMarkers()
                 view.invalidate()
             } catch (_: Exception) {
             }
@@ -1981,14 +2138,218 @@ class MainActivity : AppCompatActivity() {
     private fun mapLayouts(): Set<Int> =
         setOf(R.layout.fragment_creator_home, R.layout.fragment_recruiter_home)
 
+    private fun devSpotTileSource(): OnlineTileSourceBase = object : OnlineTileSourceBase(
+        "ArcGISWorldStreetMap",
+        0,
+        19,
+        256,
+        "",
+        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/")
+    ) {
+        override fun getTileURLString(pMapTileIndex: Long): String {
+            val z = MapTileIndex.getZoom(pMapTileIndex)
+            val y = MapTileIndex.getY(pMapTileIndex)
+            val x = MapTileIndex.getX(pMapTileIndex)
+            return "$baseUrl$z/$y/$x"
+        }
+    }
+
+    private fun miniMapDotIcon(mini: MapView, colorHex: String, sizeDp: Int): GradientDrawable {
+        val density = mini.resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(android.graphics.Color.parseColor(colorHex))
+            setStroke((1 * density).toInt(), android.graphics.Color.WHITE)
+            setSize((sizeDp * density).toInt(), (sizeDp * density).toInt())
+        }
+    }
+
+    private fun setupMiniMap(mainMap: MapView, center: GeoPoint) {
+        val mini = findViewById<MapView>(R.id.miniMapView) ?: return
+        val isNewMini = miniMapView !== mini
+        miniMapView = mini
+        if (activityResumed && isNewMini) mini.onResume()
+        mini.setUseDataConnection(true)
+        mini.setTileSource(devSpotTileSource())
+        mini.setMultiTouchControls(false)
+        mini.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+        mini.setOnTouchListener { _, _ -> true }
+
+        val overviewZoom = (mainMap.zoomLevelDouble - 4.0).coerceIn(5.0, 11.0)
+        mini.controller.setZoom(overviewZoom)
+        mini.controller.setCenter(center)
+        mini.post {
+            if (miniMapView === mini) {
+                mini.controller.setZoom(overviewZoom)
+                mini.controller.setCenter(center)
+                mini.invalidate()
+            }
+        }
+        syncMiniMapMarkers()
+
+        if (isNewMini) {
+            mainMap.addMapListener(object : MapListener {
+                override fun onScroll(event: ScrollEvent?): Boolean {
+                    val m = miniMapView ?: return false
+                    val mainCenter = mainMap.mapCenter
+                    m.controller.setCenter(GeoPoint(mainCenter.latitude, mainCenter.longitude))
+                    return false
+                }
+
+                override fun onZoom(event: ZoomEvent?): Boolean {
+                    val m = miniMapView ?: return false
+                    val targetZoom = (mainMap.zoomLevelDouble - 4.0).coerceIn(5.0, 11.0)
+                    m.controller.setZoom(targetZoom)
+                    return false
+                }
+            })
+        }
+
+        findViewById<View>(R.id.cardMiniMap)?.setOnClickListener {
+            val currentZoom = mainMap.zoomLevelDouble
+            if (currentZoom > 12.0) {
+                mainMap.controller.animateTo(currentMapCenter, 11.0, 400L)
+            } else {
+                mainMap.controller.animateTo(currentMapCenter, 14.5, 400L)
+            }
+        }
+    }
+
+    private fun syncMiniMapMarkers() {
+        val mini = miniMapView ?: return
+        mini.overlays.removeAll { it is Marker }
+        mapMarkers.filter { it.isEnabled }.forEach { marker ->
+            mini.overlays.add(Marker(mini).apply {
+                position = marker.position
+                icon = miniMapDotIcon(mini, "#00F3FF", 8)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setOnMarkerClickListener { _, _ -> true }
+            })
+        }
+        currentLocationMarker?.let { loc ->
+            mini.overlays.add(Marker(mini).apply {
+                position = loc.position
+                icon = miniMapDotIcon(mini, "#00FF66", 11)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setOnMarkerClickListener { _, _ -> true }
+            })
+        }
+        mini.invalidate()
+    }
+
     private fun applyMapSearch() {
         val query = mapSearchQuery.trim()
+        val techFilter = selectedRadarTechFilter.trim()
+        val maxDistanceMeters = selectedRadarRadius * 1000f
+        val results = FloatArray(1)
+        var visibleCount = 0
         mapMarkers.forEach { marker ->
-            marker.isEnabled = query.isEmpty() ||
+            val withinRadius = if (!isRadarRadiusFilterActive) {
+                true
+            } else {
+                val pos = marker.position
+                Location.distanceBetween(
+                    currentMapCenter.latitude,
+                    currentMapCenter.longitude,
+                    pos.latitude,
+                    pos.longitude,
+                    results
+                )
+                results[0] <= maxDistanceMeters
+            }
+            val matchesSearch = query.isEmpty() ||
                 marker.title.contains(query, ignoreCase = true) ||
                 marker.snippet.orEmpty().contains(query, ignoreCase = true)
+            val matchesTech = techFilter.isEmpty() ||
+                marker.title.contains(techFilter, ignoreCase = true) ||
+                marker.snippet.orEmpty().contains(techFilter, ignoreCase = true)
+            val show = withinRadius && matchesSearch && matchesTech
+            marker.isEnabled = show
+            if (show) visibleCount++
         }
+        val radiusLabel = if (isRadarRadiusFilterActive) "Bán kính ${selectedRadarRadius}km" else "Toàn khu vực"
+        val techSuffix = if (techFilter.isNotBlank()) " • $techFilter" else ""
+        findViewById<TextView>(R.id.tvMapDemoBadge)?.text =
+            "$visibleCount ghim đồ án & Creator • $radiusLabel$techSuffix"
+        syncMiniMapMarkers()
         mapView?.invalidate()
+    }
+
+    private fun startLiveLocationUpdates() {
+        if (!hasLocationPermission() || isManualLocation) return
+        if (liveLocationListener != null) return
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val enabledProviders = try {
+            manager.getProviders(true)
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                LocationManager.FUSED_PROVIDER in enabledProviders
+            ) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            if (hasFine && LocationManager.GPS_PROVIDER in enabledProviders) {
+                add(LocationManager.GPS_PROVIDER)
+            }
+            if (LocationManager.NETWORK_PROVIDER in enabledProviders) {
+                add(LocationManager.NETWORK_PROVIDER)
+            }
+        }.distinct()
+        if (providers.isEmpty()) return
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (isManualLocation || !isValidLocationCoordinate(location)) return
+                lastVerifiedLocation = location
+                lastVerifiedAtElapsedMs = SystemClock.elapsedRealtime()
+                val newCenter = GeoPoint(location.latitude, location.longitude)
+                currentMapCenter = newCenter
+                if (currentLayout !in mapLayouts()) return
+                val view = mapView
+                val marker = currentLocationMarker
+                if (view != null && marker != null) {
+                    marker.position = newCenter
+                    marker.snippet = String.format(
+                        Locale.US,
+                        "GPS %.6f, %.6f • ±%.0f m",
+                        location.latitude,
+                        location.longitude,
+                        location.accuracy
+                    )
+                    view.controller.animateTo(newCenter)
+                    miniMapView?.controller?.setCenter(newCenter)
+                    findViewById<TextView>(R.id.tvLocationStatus)?.text =
+                        "Đã định vị • đang theo dõi vị trí thiết bị"
+                    applyMapSearch()
+                    syncMiniMapMarkers()
+                } else {
+                    setupMap()
+                }
+            }
+        }
+        var registered = false
+        for (provider in providers) {
+            try {
+                manager.requestLocationUpdates(provider, 4_000L, 5f, listener, Looper.getMainLooper())
+                registered = true
+            } catch (_: SecurityException) {
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        if (registered) {
+            liveLocationListener = listener
+        }
+    }
+
+    private fun stopLiveLocationUpdates() {
+        liveLocationListener?.let { listener ->
+            removeLegacyLocationUpdates(listener)
+            liveLocationListener = null
+        }
     }
 
     private fun bindMapSearch(id: Int) {
@@ -3001,6 +3362,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restoreManualLocation() {
+        if (hasLocationPermission()) {
+            isManualLocation = false
+            return
+        }
         val saved = getSharedPreferences(LOCATION_PREFERENCES, MODE_PRIVATE)
             .getString(manualLocationKey(), null)
             ?: return
@@ -3852,6 +4217,216 @@ class MainActivity : AppCompatActivity() {
             messages.add(item)
             notifyItemInserted(messages.lastIndex)
         }
+
+        fun replaceMessagesIfChanged(newMessages: List<ChatBubbleItem>): Boolean {
+            if (messages == newMessages) return false
+            messages.clear()
+            messages.addAll(newMessages)
+            notifyDataSetChanged()
+            return true
+        }
+    }
+
+    private fun openExternalUrl(rawUrl: String?, emptyMessage: String) {
+        val cleaned = rawUrl?.trim().orEmpty()
+        if (cleaned.isBlank()) {
+            Toast.makeText(this, emptyMessage, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val normalized = if (cleaned.startsWith("http://", ignoreCase = true) ||
+            cleaned.startsWith("https://", ignoreCase = true)
+        ) {
+            cleaned
+        } else {
+            "https://$cleaned"
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Không thể mở liên kết: $normalized", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun currentProjectAuthorFollowKey(): String =
+        selectedApiProject?.let { "creator:${it.creatorId}" } ?: "demo:${selectedDemoProject.creatorId}"
+
+    private fun toggleProjectLike() {
+        val key = currentProjectCommentKey()
+        val liked = getSavedIds(LIKED_PROJECTS_KEY).toMutableSet()
+        val wasLiked = key in liked
+        if (wasLiked) liked.remove(key) else liked.add(key)
+        if (!saveIds(LIKED_PROJECTS_KEY, liked)) return
+        updateProjectSocialButtons()
+        Toast.makeText(
+            this,
+            if (wasLiked) "Đã bỏ thích dự án." else "Đã thích dự án!",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun toggleProjectAuthorFollow() {
+        val key = currentProjectAuthorFollowKey()
+        val followed = getSavedIds(FOLLOWED_CREATORS_KEY).toMutableSet()
+        val wasFollowed = key in followed
+        if (wasFollowed) followed.remove(key) else followed.add(key)
+        if (!saveIds(FOLLOWED_CREATORS_KEY, followed)) return
+        updateProjectSocialButtons()
+        Toast.makeText(
+            this,
+            if (wasFollowed) "Đã bỏ theo dõi tác giả." else "Đang theo dõi tác giả!",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun updateProjectSocialButtons() {
+        val liked = currentProjectCommentKey() in getSavedIds(LIKED_PROJECTS_KEY)
+        findViewById<Button>(R.id.btnLikeProject)?.apply {
+            text = if (liked) "♥ Đã thích" else "♡ Thích"
+            setTextColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (liked) R.color.neon_green else R.color.text_main
+                )
+            )
+        }
+        val followed = currentProjectAuthorFollowKey() in getSavedIds(FOLLOWED_CREATORS_KEY)
+        findViewById<Button>(R.id.btnFollowCreator)?.apply {
+            text = if (followed) "✓ Đang theo dõi" else "＋ Theo dõi"
+            setTextColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (followed) R.color.neon_blue else R.color.text_main
+                )
+            )
+        }
+    }
+
+    private fun updateOwnerProjectActionsVisibility() {
+        val isOwner = selectedApiProject != null &&
+            currentUserId != null &&
+            selectedApiProject?.creatorId == currentUserId
+        findViewById<View>(R.id.layoutOwnerProjectActions)?.visibility =
+            if (isOwner) View.VISIBLE else View.GONE
+    }
+
+    private fun showEditProjectDialog(project: com.example.devspot.data.ProjectDto) {
+        val creatorId = currentUserId ?: return
+        val density = resources.displayMetrics.density
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (10 * density).toInt(), (20 * density).toInt(), 0)
+        }
+        val titleInput = EditText(this).apply {
+            hint = "Tên dự án"
+            setText(repairMojibake(project.title))
+        }
+        val taglineInput = EditText(this).apply {
+            hint = "Mô tả ngắn"
+            setText(project.tagline?.let(::repairMojibake).orEmpty())
+        }
+        val descInput = EditText(this).apply {
+            hint = "Công nghệ / mô tả chi tiết"
+            setText(project.description?.let(::repairMojibake).orEmpty())
+        }
+        val repoInput = EditText(this).apply {
+            hint = "GitHub Repo URL"
+            setText(project.repositoryUrl.orEmpty())
+        }
+        val demoInput = EditText(this).apply {
+            hint = "Live Demo URL"
+            setText(project.demoUrl.orEmpty())
+        }
+        container.addView(titleInput)
+        container.addView(taglineInput)
+        container.addView(descInput)
+        container.addView(repoInput)
+        container.addView(demoInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Chỉnh sửa dự án")
+            .setView(container)
+            .setPositiveButton("Lưu thay đổi") { _, _ ->
+                val newTitle = titleInput.text.toString().trim()
+                val newTagline = taglineInput.text.toString().trim().ifEmpty { null }
+                val newDesc = descInput.text.toString().trim().ifEmpty { null }
+                val newRepo = repoInput.text.toString().trim().ifEmpty { null }
+                val newDemo = demoInput.text.toString().trim().ifEmpty { null }
+                if (newTitle.isBlank()) {
+                    Toast.makeText(this, "Tên dự án không được để trống.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    try {
+                        val response = DevSpotApiClient.service.updateProject(
+                            project.projectId,
+                            UpdateProjectRequest(
+                                creatorId = creatorId,
+                                title = newTitle,
+                                tagline = newTagline,
+                                description = newDesc,
+                                repositoryUrl = newRepo,
+                                demoUrl = newDemo,
+                                coverImageUrl = project.coverImageUrl,
+                                location = project.location,
+                                latitude = project.latitude,
+                                longitude = project.longitude,
+                                locationPrivacy = project.locationPrivacy,
+                                status = project.status
+                            )
+                        )
+                        if (response.isSuccessful) {
+                            selectedApiProject = project.copy(
+                                title = newTitle,
+                                tagline = newTagline,
+                                description = newDesc,
+                                repositoryUrl = newRepo,
+                                demoUrl = newDemo
+                            )
+                            updateProjectDetailFromSelection()
+                            Toast.makeText(this@MainActivity, "Đã cập nhật dự án thành công!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Không cập nhật được dự án (HTTP ${response.code()}).",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Không kết nối được máy chủ.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun confirmDeleteProject(project: com.example.devspot.data.ProjectDto) {
+        val creatorId = currentUserId ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Xóa dự án")
+            .setMessage("Bạn có chắc muốn xóa dự án \"${repairMojibake(project.title)}\" khỏi Radar không?")
+            .setPositiveButton("Xóa") { _, _ ->
+                lifecycleScope.launch {
+                    try {
+                        val response = DevSpotApiClient.service.deleteProject(project.projectId, creatorId)
+                        if (response.isSuccessful) {
+                            selectedApiProject = null
+                            Toast.makeText(this@MainActivity, "Đã xóa dự án.", Toast.LENGTH_SHORT).show()
+                            goBack()
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Không xóa được dự án (HTTP ${response.code()}).",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Không kết nối được máy chủ.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 
     private fun currentProjectCommentKey(): String =
@@ -4135,10 +4710,14 @@ class MainActivity : AppCompatActivity() {
         const val SAVED_CREATORS_KEY = "saved_creators"
         const val SAVED_PROJECTS_KEY = "saved_projects"
         const val SAVED_CONNECTIONS_KEY = "saved_creator_connections"
+        const val LIKED_PROJECTS_KEY = "liked_projects"
+        const val FOLLOWED_CREATORS_KEY = "followed_creators"
         const val LOCATION_PREFERENCES = "devspot_location_state"
         const val PROJECT_COMMENTS_PREFERENCES = "devspot_project_comments"
         const val PROJECT_REVIEWS_PREFERENCES = "devspot_project_reviews"
         const val NOTIFICATION_PREFERENCES = "devspot_notifications"
+        const val DEFAULT_DANANG_LAT = 16.0759
+        const val DEFAULT_DANANG_LON = 108.1534
         val LOCATION_TIMEOUT_TOKEN = Any()
     }
 }

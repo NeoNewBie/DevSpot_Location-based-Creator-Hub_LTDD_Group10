@@ -171,6 +171,85 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tvMapDemoBadge" />
 
+    <!-- BẢN ĐỒ THU NHỎ TOÀN CẢNH GÓC TRÊN PHẢI -->
+    <FrameLayout
+        android:id="@+id/cardMiniMap"
+        android:layout_width="116dp"
+        android:layout_height="116dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:background="#E600F3FF"
+        android:clickable="true"
+        android:contentDescription="Bản đồ thu nhỏ toàn cảnh"
+        android:elevation="6dp"
+        android:focusable="true"
+        android:padding="2dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvMapPinLegend">
+
+        <org.osmdroid.views.MapView
+            android:id="@+id/miniMapView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:background="#CC0F0F15"
+            android:paddingHorizontal="5dp"
+            android:paddingVertical="2dp"
+            android:text="Toàn cảnh"
+            android:textColor="#00F3FF"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+
+    <!-- CỤM NÚT PHÓNG TO / THU NHỎ BẢN ĐỒ -->
+    <LinearLayout
+        android:id="@+id/layoutMapZoomControls"
+        android:layout_width="48dp"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="10dp"
+        android:background="#E61A1A24"
+        android:elevation="6dp"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toTopOf="@id/btnMyLocation"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:id="@+id/btnZoomIn"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:clickable="true"
+            android:contentDescription="Phóng to bản đồ"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#00F3FF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#2A2A35" />
+
+        <TextView
+            android:id="@+id/btnZoomOut"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:clickable="true"
+            android:contentDescription="Thu nhỏ bản đồ"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="#00F3FF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- NÚT ĐỊNH VỊ VỊ TRÍ HIỆN TẠI (Google Maps Style My Location Button) -->
     <LinearLayout
         android:id="@+id/btnMyLocation"
