@@ -600,7 +600,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         } catch (_: Exception) {
                             loginFeedback.text =
-                                "Không thể kết nối máy chủ (${BuildConfig.API_BASE_URL}). " +
+                                "Không thể kết nối máy chủ (${DevSpotApiClient.resolvedBaseUrl}). " +
                                     "Kiểm tra mạng và cấu hình API rồi thử lại."
                             loginFeedback.visibility = View.VISIBLE
                         } finally {
