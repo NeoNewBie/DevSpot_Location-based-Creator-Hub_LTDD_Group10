@@ -86,7 +86,30 @@ function Get-HostLocation {
         }
     }
 
-    # 2. Windows Location Service (accurate Wi-Fi/GPS positioning of this PC)
+    # 2. Windows 10/11 WinRT Geolocation API (accurate Wi-Fi/GPS positioning of this PC)
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
+        $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+            $_.Name -eq 'AsTask' -and
+            $_.GetParameters().Count -eq 1 -and
+            $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+        })[0]
+        $null = [Windows.Devices.Geolocation.Geolocator,Windows.Devices.Geolocation,ContentType=WindowsRuntime]
+        $null = [Windows.Devices.Geolocation.Geoposition,Windows.Devices.Geolocation,ContentType=WindowsRuntime]
+        $geolocator = New-Object Windows.Devices.Geolocation.Geolocator
+        $geolocator.DesiredAccuracyInMeters = 50
+        $op = $geolocator.GetGeopositionAsync()
+        $asTask = $asTaskGeneric.MakeGenericMethod([Windows.Devices.Geolocation.Geoposition])
+        $task = $asTask.Invoke($null, @($op))
+        if ($task.Wait(6000) -and $task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) {
+            $pos = $task.Result.Coordinate.Point.Position
+            if ($pos -and ($pos.Latitude -ne 0 -or $pos.Longitude -ne 0)) {
+                return [PSCustomObject]@{ lat = [double]$pos.Latitude; lon = [double]$pos.Longitude; source = "Windows WinRT Location" }
+            }
+        }
+    } catch {}
+
+    # 3. Fallback: legacy .NET System.Device.Location (Windows 7/8/10)
     try {
         Add-Type -AssemblyName System.Device -ErrorAction Stop
         $watcher = New-Object System.Device.Location.GeoCoordinateWatcher([System.Device.Location.GeoPositionAccuracy]::High)
@@ -110,14 +133,7 @@ function Get-HostLocation {
         $watcher.Dispose()
     } catch {}
 
-    # 3. Fallback: IP geolocation (less accurate, ISP-level)
-    try {
-        $ipLoc = Invoke-RestMethod -Uri "http://ip-api.com/json" -TimeoutSec 4
-        if ($ipLoc -and $ipLoc.lat -and $ipLoc.lon) {
-            return [PSCustomObject]@{ lat = [double]$ipLoc.lat; lon = [double]$ipLoc.lon; source = "IP ($($ipLoc.city))" }
-        }
-    } catch {}
-
+    # Do NOT fall back to IP geolocation (ISP IPs in Vietnam often resolve to Hanoi/HCMC instead of the real city).
     return $null
 }
 
