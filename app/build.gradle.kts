@@ -18,7 +18,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
-            .orElse("http://127.0.0.1:5080/")
+            .orElse("http://10.0.2.2:5080/")
             .get()
             .let { url -> if (url.endsWith("/")) url else "$url/" }
         buildConfigField(
@@ -73,6 +73,9 @@ dependencies {
     // 4. ViewModel & LiveData (Chuẩn MVVM của Google)
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2")
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.6.2")
+
+    // 5. Google Play Services Location (FusedLocationProviderClient & LocationRequest)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }
 
 val devEnvScriptPath = rootProject.file("scripts/prepare-dev-env.ps1").absolutePath
