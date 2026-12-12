@@ -51,8 +51,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.devspot.BuildConfig
 import com.example.devspot.R
 import com.example.devspot.data.CreatorDto
-import com.example.devspot.data.CreateProjectRequest
 import com.example.devspot.data.CreateInterviewRequest
+import com.example.devspot.data.CreateProjectCommentRequest
+import com.example.devspot.data.CreateProjectRequest
+import com.example.devspot.data.CreateProjectReviewRequest
 import com.example.devspot.data.DevSpotApiClient
 import com.example.devspot.data.ForgotPasswordRequest
 import com.example.devspot.data.InterviewDto
@@ -4430,7 +4432,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun currentProjectCommentKey(): String =
-        selectedApiProject?.let { "api:${it.projectId}" } ?: "demo:${selectedDemoProject.title}"
+        selectedApiProject?.let { "api-${it.projectId}" }
+            ?: "demo-${selectedDemoProject.title.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-')}"
+
+    private fun formatServerTimestamp(iso: String?): String {
+        if (iso.isNullOrBlank()) return ""
+        return try {
+            val cleaned = iso.substringBefore('.').removeSuffix("Z")
+            val dt = java.time.LocalDateTime.parse(cleaned)
+            dt.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.getDefault()))
+        } catch (_: Exception) {
+            iso.take(16).replace('T', ' ')
+        }
+    }
 
     private fun addProjectReview(rating: Float, comment: String) {
         val prefs = getSharedPreferences(PROJECT_REVIEWS_PREFERENCES, MODE_PRIVATE)
@@ -4456,6 +4470,26 @@ class MainActivity : AppCompatActivity() {
         }
         existing.put(entry)
         prefs.edit().putString(key, existing.toString()).apply()
+
+        val userId = currentUserId
+        lifecycleScope.launch {
+            try {
+                DevSpotApiClient.service.createProjectReview(
+                    key,
+                    CreateProjectReviewRequest(
+                        userId = userId,
+                        authorName = author,
+                        authorRole = role,
+                        rating = rating.toDouble(),
+                        comment = comment
+                    )
+                )
+                if (currentLayout == R.layout.activity_project_detail && currentProjectCommentKey() == key) {
+                    renderProjectReviews(fetchFromServer = true)
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun formatStarIcons(rating: Double): String {
@@ -4463,18 +4497,49 @@ class MainActivity : AppCompatActivity() {
         return "★".repeat(rounded) + "☆".repeat(5 - rounded)
     }
 
-    private fun renderProjectReviews() {
+    private fun renderProjectReviews(fetchFromServer: Boolean = true) {
+        val key = currentProjectCommentKey()
+        val prefs = getSharedPreferences(PROJECT_REVIEWS_PREFERENCES, MODE_PRIVATE)
+        val localArray = try {
+            JSONArray(prefs.getString(key, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        displayProjectReviewsArray(localArray)
+
+        if (!fetchFromServer) return
+        lifecycleScope.launch {
+            try {
+                val response = DevSpotApiClient.service.getProjectReviews(key)
+                if (!response.isSuccessful) return@launch
+                val remote = response.body().orEmpty()
+                if (remote.isNotEmpty()) {
+                    val synced = JSONArray()
+                    for (item in remote.reversed()) {
+                        synced.put(JSONObject().apply {
+                            put("author", item.authorName)
+                            put("role", item.authorRole)
+                            put("rating", item.rating)
+                            put("time", formatServerTimestamp(item.createdAt))
+                            put("comment", item.comment)
+                        })
+                    }
+                    prefs.edit().putString(key, synced.toString()).apply()
+                    if (currentLayout == R.layout.activity_project_detail && currentProjectCommentKey() == key) {
+                        displayProjectReviewsArray(synced)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun displayProjectReviewsArray(array: JSONArray) {
         val headerSummary = findViewById<TextView>(R.id.tvProjectRatingSummary)
         val averageSummary = findViewById<TextView>(R.id.tvReviewAverageSummary)
         val container = findViewById<LinearLayout>(R.id.llReviewsList) ?: return
         container.removeAllViews()
 
-        val prefs = getSharedPreferences(PROJECT_REVIEWS_PREFERENCES, MODE_PRIVATE)
-        val array = try {
-            JSONArray(prefs.getString(currentProjectCommentKey(), "[]") ?: "[]")
-        } catch (_: Exception) {
-            JSONArray()
-        }
         val count = array.length()
         if (count == 0) {
             headerSummary?.text = "☆ Chưa có đánh giá"
@@ -4579,17 +4644,66 @@ class MainActivity : AppCompatActivity() {
         }
         existing.put(entry)
         prefs.edit().putString(key, existing.toString()).apply()
+
+        val userId = currentUserId
+        lifecycleScope.launch {
+            try {
+                DevSpotApiClient.service.createProjectComment(
+                    key,
+                    CreateProjectCommentRequest(
+                        userId = userId,
+                        authorName = author,
+                        authorRole = role,
+                        content = content
+                    )
+                )
+                if (currentLayout == R.layout.activity_project_detail && currentProjectCommentKey() == key) {
+                    renderProjectComments(fetchFromServer = true)
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
-    private fun renderProjectComments() {
-        val container = findViewById<LinearLayout>(R.id.llCommentsList) ?: return
-        container.removeAllViews()
+    private fun renderProjectComments(fetchFromServer: Boolean = true) {
+        val key = currentProjectCommentKey()
         val prefs = getSharedPreferences(PROJECT_COMMENTS_PREFERENCES, MODE_PRIVATE)
-        val array = try {
-            JSONArray(prefs.getString(currentProjectCommentKey(), "[]") ?: "[]")
+        val localArray = try {
+            JSONArray(prefs.getString(key, "[]") ?: "[]")
         } catch (_: Exception) {
             JSONArray()
         }
+        displayProjectCommentsArray(localArray)
+
+        if (!fetchFromServer) return
+        lifecycleScope.launch {
+            try {
+                val response = DevSpotApiClient.service.getProjectComments(key)
+                if (!response.isSuccessful) return@launch
+                val remote = response.body().orEmpty()
+                if (remote.isNotEmpty()) {
+                    val synced = JSONArray()
+                    for (item in remote.reversed()) {
+                        synced.put(JSONObject().apply {
+                            put("author", item.authorName)
+                            put("role", item.authorRole)
+                            put("time", formatServerTimestamp(item.createdAt))
+                            put("content", item.content)
+                        })
+                    }
+                    prefs.edit().putString(key, synced.toString()).apply()
+                    if (currentLayout == R.layout.activity_project_detail && currentProjectCommentKey() == key) {
+                        displayProjectCommentsArray(synced)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun displayProjectCommentsArray(array: JSONArray) {
+        val container = findViewById<LinearLayout>(R.id.llCommentsList) ?: return
+        container.removeAllViews()
         val density = resources.displayMetrics.density
         if (array.length() == 0) {
             val empty = TextView(this).apply {

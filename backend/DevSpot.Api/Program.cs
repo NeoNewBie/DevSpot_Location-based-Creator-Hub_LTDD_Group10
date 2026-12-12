@@ -1162,6 +1162,255 @@ app.MapDelete("/api/projects/{id:int}", async (
     }
 }).WithName("DeleteProject");
 
+const string EnsureProjectFeedbackTablesSql = """
+    IF OBJECT_ID('dbo.ProjectComments', 'U') IS NULL
+    BEGIN
+        CREATE TABLE dbo.ProjectComments (
+            CommentId INT IDENTITY(1,1) PRIMARY KEY,
+            ProjectKey NVARCHAR(200) NOT NULL,
+            UserId INT NULL,
+            AuthorName NVARCHAR(120) NOT NULL,
+            AuthorRole NVARCHAR(40) NOT NULL,
+            Content NVARCHAR(2000) NOT NULL,
+            CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+        );
+        CREATE INDEX IX_ProjectComments_ProjectKey ON dbo.ProjectComments (ProjectKey, CreatedAt DESC);
+    END;
+    IF OBJECT_ID('dbo.ProjectReviews', 'U') IS NULL
+    BEGIN
+        CREATE TABLE dbo.ProjectReviews (
+            ReviewId INT IDENTITY(1,1) PRIMARY KEY,
+            ProjectKey NVARCHAR(200) NOT NULL,
+            UserId INT NULL,
+            AuthorName NVARCHAR(120) NOT NULL,
+            AuthorRole NVARCHAR(40) NOT NULL,
+            Rating FLOAT NOT NULL,
+            Comment NVARCHAR(2000) NOT NULL,
+            CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+        );
+        CREATE INDEX IX_ProjectReviews_ProjectKey ON dbo.ProjectReviews (ProjectKey, CreatedAt DESC);
+    END;
+    """;
+
+app.MapGet("/api/projects/{projectKey}/comments", async (
+    string projectKey,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var normalizedKey = projectKey.Trim();
+    if (string.IsNullOrWhiteSpace(normalizedKey)) return Results.BadRequest(new ErrorResponse("ProjectKey is required."));
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using (var ensureCmd = new SqlCommand(EnsureProjectFeedbackTablesSql, connection))
+        {
+            await ensureCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new SqlCommand(
+            """
+            SELECT CommentId, ProjectKey, UserId, AuthorName, AuthorRole, Content, CreatedAt
+            FROM dbo.ProjectComments
+            WHERE ProjectKey = @ProjectKey
+            ORDER BY CreatedAt DESC, CommentId DESC
+            """,
+            connection);
+        cmd.Parameters.Add("@ProjectKey", System.Data.SqlDbType.NVarChar, 200).Value = normalizedKey;
+
+        var list = new List<ProjectCommentDto>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            list.Add(new ProjectCommentDto(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetDateTime(6)));
+        }
+        return Results.Ok(list);
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not load project comments.", statusCode: 503);
+    }
+}).WithName("GetProjectComments");
+
+app.MapPost("/api/projects/{projectKey}/comments", async (
+    string projectKey,
+    CreateProjectCommentRequest request,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var normalizedKey = projectKey.Trim();
+    var content = request.Content?.Trim();
+    if (string.IsNullOrWhiteSpace(normalizedKey) || string.IsNullOrWhiteSpace(content))
+    {
+        return Results.BadRequest(new ErrorResponse("ProjectKey and comment content are required."));
+    }
+    var authorName = string.IsNullOrWhiteSpace(request.AuthorName) ? "Người dùng" : request.AuthorName.Trim();
+    var authorRole = string.IsNullOrWhiteSpace(request.AuthorRole) ? "Creator" : request.AuthorRole.Trim();
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using (var ensureCmd = new SqlCommand(EnsureProjectFeedbackTablesSql, connection))
+        {
+            await ensureCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new SqlCommand(
+            """
+            INSERT INTO dbo.ProjectComments (ProjectKey, UserId, AuthorName, AuthorRole, Content)
+            OUTPUT INSERTED.CommentId, INSERTED.CreatedAt
+            VALUES (@ProjectKey, @UserId, @AuthorName, @AuthorRole, @Content)
+            """,
+            connection);
+        cmd.Parameters.Add("@ProjectKey", System.Data.SqlDbType.NVarChar, 200).Value = normalizedKey;
+        cmd.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = (object?)request.UserId ?? DBNull.Value;
+        cmd.Parameters.Add("@AuthorName", System.Data.SqlDbType.NVarChar, 120).Value = authorName;
+        cmd.Parameters.Add("@AuthorRole", System.Data.SqlDbType.NVarChar, 40).Value = authorRole;
+        cmd.Parameters.Add("@Content", System.Data.SqlDbType.NVarChar, 2000).Value = content;
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+        var created = new ProjectCommentDto(
+            reader.GetInt32(0),
+            normalizedKey,
+            request.UserId,
+            authorName,
+            authorRole,
+            content,
+            reader.GetDateTime(1));
+        return Results.Ok(created);
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not save project comment.", statusCode: 503);
+    }
+}).WithName("CreateProjectComment");
+
+app.MapGet("/api/projects/{projectKey}/reviews", async (
+    string projectKey,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var normalizedKey = projectKey.Trim();
+    if (string.IsNullOrWhiteSpace(normalizedKey)) return Results.BadRequest(new ErrorResponse("ProjectKey is required."));
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using (var ensureCmd = new SqlCommand(EnsureProjectFeedbackTablesSql, connection))
+        {
+            await ensureCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new SqlCommand(
+            """
+            SELECT ReviewId, ProjectKey, UserId, AuthorName, AuthorRole, Rating, Comment, CreatedAt
+            FROM dbo.ProjectReviews
+            WHERE ProjectKey = @ProjectKey
+            ORDER BY CreatedAt DESC, ReviewId DESC
+            """,
+            connection);
+        cmd.Parameters.Add("@ProjectKey", System.Data.SqlDbType.NVarChar, 200).Value = normalizedKey;
+
+        var list = new List<ProjectReviewDto>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            list.Add(new ProjectReviewDto(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetDouble(5),
+                reader.GetString(6),
+                reader.GetDateTime(7)));
+        }
+        return Results.Ok(list);
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not load project reviews.", statusCode: 503);
+    }
+}).WithName("GetProjectReviews");
+
+app.MapPost("/api/projects/{projectKey}/reviews", async (
+    string projectKey,
+    CreateProjectReviewRequest request,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var normalizedKey = projectKey.Trim();
+    var comment = request.Comment?.Trim();
+    if (string.IsNullOrWhiteSpace(normalizedKey) ||
+        string.IsNullOrWhiteSpace(comment) ||
+        request.Rating is <= 0 or > 5)
+    {
+        return Results.BadRequest(new ErrorResponse("Valid rating (1-5) and review comment are required."));
+    }
+    var authorName = string.IsNullOrWhiteSpace(request.AuthorName) ? "Người dùng" : request.AuthorName.Trim();
+    var authorRole = string.IsNullOrWhiteSpace(request.AuthorRole) ? "Creator" : request.AuthorRole.Trim();
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using (var ensureCmd = new SqlCommand(EnsureProjectFeedbackTablesSql, connection))
+        {
+            await ensureCmd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var cmd = new SqlCommand(
+            """
+            INSERT INTO dbo.ProjectReviews (ProjectKey, UserId, AuthorName, AuthorRole, Rating, Comment)
+            OUTPUT INSERTED.ReviewId, INSERTED.CreatedAt
+            VALUES (@ProjectKey, @UserId, @AuthorName, @AuthorRole, @Rating, @Comment)
+            """,
+            connection);
+        cmd.Parameters.Add("@ProjectKey", System.Data.SqlDbType.NVarChar, 200).Value = normalizedKey;
+        cmd.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = (object?)request.UserId ?? DBNull.Value;
+        cmd.Parameters.Add("@AuthorName", System.Data.SqlDbType.NVarChar, 120).Value = authorName;
+        cmd.Parameters.Add("@AuthorRole", System.Data.SqlDbType.NVarChar, 40).Value = authorRole;
+        cmd.Parameters.Add("@Rating", System.Data.SqlDbType.Float).Value = request.Rating;
+        cmd.Parameters.Add("@Comment", System.Data.SqlDbType.NVarChar, 2000).Value = comment;
+
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+        var created = new ProjectReviewDto(
+            reader.GetInt32(0),
+            normalizedKey,
+            request.UserId,
+            authorName,
+            authorRole,
+            request.Rating,
+            comment,
+            reader.GetDateTime(1));
+        return Results.Ok(created);
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not save project review.", statusCode: 503);
+    }
+}).WithName("CreateProjectReview");
+
 app.Run();
 
 internal sealed record LoginRequest(string Email, string Password);
@@ -1250,6 +1499,34 @@ internal sealed record InterviewDto(
     string? ProjectTitle = null);
 internal sealed record CreateInterviewRequest(int RecruiterId, int CreatorId, int? ProjectId, DateTime? ScheduledAt, string? Location, string? SalaryOffer, string? Note);
 internal sealed record UpdateInterviewStatusRequest(string Status);
+internal sealed record ProjectCommentDto(
+    int CommentId,
+    string ProjectKey,
+    int? UserId,
+    string AuthorName,
+    string AuthorRole,
+    string Content,
+    DateTime CreatedAt);
+internal sealed record CreateProjectCommentRequest(
+    int? UserId,
+    string? AuthorName,
+    string? AuthorRole,
+    string? Content);
+internal sealed record ProjectReviewDto(
+    int ReviewId,
+    string ProjectKey,
+    int? UserId,
+    string AuthorName,
+    string AuthorRole,
+    double Rating,
+    string Comment,
+    DateTime CreatedAt);
+internal sealed record CreateProjectReviewRequest(
+    int? UserId,
+    string? AuthorName,
+    string? AuthorRole,
+    double Rating,
+    string? Comment);
 internal sealed record LoginResponse(int UserId, string Email, string FullName, string Role);
 internal sealed record ErrorResponse(string Message);
 internal sealed record DatabaseHealthResponse(string Status, string? Database);
