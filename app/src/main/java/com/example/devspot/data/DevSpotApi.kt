@@ -145,6 +145,42 @@ data class UpdateInterviewStatusRequest(
     val status: String
 )
 
+data class ProjectCommentDto(
+    val commentId: Int,
+    val projectKey: String,
+    val userId: Int? = null,
+    val authorName: String,
+    val authorRole: String,
+    val content: String,
+    val createdAt: String? = null
+)
+
+data class CreateProjectCommentRequest(
+    val userId: Int? = null,
+    val authorName: String,
+    val authorRole: String,
+    val content: String
+)
+
+data class ProjectReviewDto(
+    val reviewId: Int,
+    val projectKey: String,
+    val userId: Int? = null,
+    val authorName: String,
+    val authorRole: String,
+    val rating: Double,
+    val comment: String,
+    val createdAt: String? = null
+)
+
+data class CreateProjectReviewRequest(
+    val userId: Int? = null,
+    val authorName: String,
+    val authorRole: String,
+    val rating: Double,
+    val comment: String
+)
+
 interface DevSpotApi {
     @POST("api/auth/login")
     suspend fun login(@Body request: LoginRequest): Response<LoginResponse>
@@ -199,4 +235,22 @@ interface DevSpotApi {
 
     @PUT("api/interviews/{id}/status")
     suspend fun updateInterviewStatus(@Path("id") id: Int, @Body request: UpdateInterviewStatusRequest): Response<Any>
+
+    @GET("api/projects/{projectKey}/comments")
+    suspend fun getProjectComments(@Path("projectKey") projectKey: String): Response<List<ProjectCommentDto>>
+
+    @POST("api/projects/{projectKey}/comments")
+    suspend fun createProjectComment(
+        @Path("projectKey") projectKey: String,
+        @Body request: CreateProjectCommentRequest
+    ): Response<ProjectCommentDto>
+
+    @GET("api/projects/{projectKey}/reviews")
+    suspend fun getProjectReviews(@Path("projectKey") projectKey: String): Response<List<ProjectReviewDto>>
+
+    @POST("api/projects/{projectKey}/reviews")
+    suspend fun createProjectReview(
+        @Path("projectKey") projectKey: String,
+        @Body request: CreateProjectReviewRequest
+    ): Response<ProjectReviewDto>
 }
