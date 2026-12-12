@@ -64,6 +64,63 @@ if ((Test-Path $apiProj) -and -not (Test-PortOpen -HostName "127.0.0.1" -Port 50
 }
 
 # 2. Configure adb reverse & sync emulator GPS location to host PC
+function Get-HostLocation {
+    param([string]$RootDir)
+
+    # 1. Optional manual override in local.properties: devspotLocation=lat,lon
+    $localPropsPath = Join-Path $RootDir "local.properties"
+    if (Test-Path $localPropsPath) {
+        $locLine = Get-Content -Path $localPropsPath | Where-Object { $_ -match "^\s*devspotLocation\s*=" } | Select-Object -First 1
+        if ($locLine) {
+            $raw = ($locLine -replace "^\s*devspotLocation\s*=\s*", "").Trim()
+            $parts = $raw -split ","
+            if ($parts.Count -eq 2) {
+                $latVal = 0.0
+                $lonVal = 0.0
+                $inv = [System.Globalization.CultureInfo]::InvariantCulture
+                if ([double]::TryParse($parts[0].Trim(), [System.Globalization.NumberStyles]::Float, $inv, [ref]$latVal) -and
+                    [double]::TryParse($parts[1].Trim(), [System.Globalization.NumberStyles]::Float, $inv, [ref]$lonVal)) {
+                    return [PSCustomObject]@{ lat = $latVal; lon = $lonVal; source = "local.properties" }
+                }
+            }
+        }
+    }
+
+    # 2. Windows Location Service (accurate Wi-Fi/GPS positioning of this PC)
+    try {
+        Add-Type -AssemblyName System.Device -ErrorAction Stop
+        $watcher = New-Object System.Device.Location.GeoCoordinateWatcher([System.Device.Location.GeoPositionAccuracy]::High)
+        $watcher.Start()
+        $deadline = (Get-Date).AddSeconds(4)
+        while ((Get-Date) -lt $deadline) {
+            if ($watcher.Permission -eq [System.Device.Location.GeoPositionPermission]::Denied) {
+                break
+            }
+            $coord = $watcher.Position.Location
+            if ($coord -and -not $coord.IsUnknown) {
+                $lat = $coord.Latitude
+                $lon = $coord.Longitude
+                $watcher.Stop()
+                $watcher.Dispose()
+                return [PSCustomObject]@{ lat = $lat; lon = $lon; source = "Windows Location" }
+            }
+            Start-Sleep -Milliseconds 150
+        }
+        $watcher.Stop()
+        $watcher.Dispose()
+    } catch {}
+
+    # 3. Fallback: IP geolocation (less accurate, ISP-level)
+    try {
+        $ipLoc = Invoke-RestMethod -Uri "http://ip-api.com/json" -TimeoutSec 4
+        if ($ipLoc -and $ipLoc.lat -and $ipLoc.lon) {
+            return [PSCustomObject]@{ lat = [double]$ipLoc.lat; lon = [double]$ipLoc.lon; source = "IP ($($ipLoc.city))" }
+        }
+    } catch {}
+
+    return $null
+}
+
 $adb = Find-Adb -RootDir $ProjectRoot
 if ($adb) {
     $deviceLines = & $adb devices 2>$null | Where-Object { $_ -match "\tdevice$" }
@@ -79,42 +136,14 @@ if ($adb) {
 
     $emulators = $serials | Where-Object { $_ -like "emulator-*" }
     if ($emulators.Count -gt 0) {
-        $geoCacheFile = Join-Path $env:TEMP "devspot_host_geo.json"
-        $needGeoFetch = $true
-        if (Test-Path $geoCacheFile) {
-            $ageMinutes = ((Get-Date) - (Get-Item $geoCacheFile).LastWriteTime).TotalMinutes
-            if ($ageMinutes -lt 120) {
-                $needGeoFetch = $false
-            }
-        }
-
-        $loc = $null
-        if ($needGeoFetch) {
-            try {
-                $loc = Invoke-RestMethod -Uri "http://ip-api.com/json" -TimeoutSec 4
-                if ($loc -and $loc.lat -and $loc.lon) {
-                    $loc | ConvertTo-Json -Compress | Set-Content -Path $geoCacheFile -Encoding UTF8
-                }
-            } catch {}
-        } else {
-            try {
-                $loc = Get-Content -Path $geoCacheFile -Raw | ConvertFrom-Json
-            } catch {}
-        }
-
-        if ($loc -and $loc.lat -and $loc.lon) {
+        $loc = Get-HostLocation -RootDir $ProjectRoot
+        if ($loc) {
+            $inv = [System.Globalization.CultureInfo]::InvariantCulture
+            $latStr = ([double]$loc.lat).ToString("F6", $inv)
+            $lonStr = ([double]$loc.lon).ToString("F6", $inv)
             foreach ($emu in $emulators) {
-                $marker = Join-Path $env:TEMP ("devspot_geo_applied_" + $emu + ".txt")
-                $alreadyApplied = $false
-                if (Test-Path $marker) {
-                    $appliedAge = ((Get-Date) - (Get-Item $marker).LastWriteTime).TotalMinutes
-                    if ($appliedAge -lt 120) { $alreadyApplied = $true }
-                }
-                if (-not $alreadyApplied) {
-                    & $adb -s $emu emu geo fix $loc.lon $loc.lat 2>$null | Out-Null
-                    "$($loc.lat),$($loc.lon)" | Set-Content -Path $marker -Encoding UTF8
-                    Write-Host "[DevSpot] Synced $emu GPS -> $($loc.city) ($($loc.lat), $($loc.lon))"
-                }
+                & $adb -s $emu emu geo fix $lonStr $latStr 2>$null | Out-Null
+                Write-Host "[DevSpot] Synced $emu GPS ($($loc.source)) -> ($latStr, $lonStr)"
             }
         }
     }
