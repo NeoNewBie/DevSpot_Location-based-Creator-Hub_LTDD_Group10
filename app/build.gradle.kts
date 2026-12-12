@@ -1,3 +1,6 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -17,10 +20,27 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
-            .orElse("http://127.0.0.1:5080/")
+        val localPropertiesText = providers
+            .fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+            .asText
+            .orElse("")
             .get()
-            .let { url -> if (url.endsWith("/")) url else "$url/" }
+        val localProps = Properties().apply {
+            if (localPropertiesText.isNotEmpty()) {
+                load(StringReader(localPropertiesText))
+            }
+        }
+        val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
+            .orElse(localProps.getProperty("devspotApiBaseUrl") ?: "")
+            .get()
+            .trim()
+            .let { url ->
+                when {
+                    url.isEmpty() -> ""
+                    url.endsWith("/") -> url
+                    else -> "$url/"
+                }
+            }
         buildConfigField(
             "String",
             "API_BASE_URL",

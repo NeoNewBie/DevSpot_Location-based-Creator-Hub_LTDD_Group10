@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.SqlClient;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.Encoder = JavaScriptEncoder.Create(UnicodeRanges.All);
@@ -36,6 +37,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+DevSpotDatabaseBootstrap.Initialize(app.Configuration, app.Environment, app.Logger);
 app.UseRateLimiter();
 
 app.MapGet("/api/health/db", async (IConfiguration configuration, CancellationToken cancellationToken) =>

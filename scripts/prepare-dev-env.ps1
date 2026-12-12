@@ -21,13 +21,27 @@ function Test-PortOpen {
 }
 
 function Find-Adb {
+    param([string]$RootDir)
     $cmd = Get-Command adb -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
-    $candidates = @(
-        (Join-Path $env:ANDROID_HOME "platform-tools\adb.exe"),
-        (Join-Path $env:ANDROID_SDK_ROOT "platform-tools\adb.exe"),
-        (Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe")
-    )
+
+    $candidates = @()
+    $localPropsPath = Join-Path $RootDir "local.properties"
+    if (Test-Path $localPropsPath) {
+        $sdkLine = Get-Content -Path $localPropsPath | Where-Object { $_ -match "^\s*sdk\.dir\s*=" } | Select-Object -First 1
+        if ($sdkLine) {
+            $sdkDir = ($sdkLine -replace "^\s*sdk\.dir\s*=\s*", "").Trim()
+            $sdkDir = $sdkDir -replace "\\:", ":" -replace "\\\\", "\"
+            if ($sdkDir) {
+                $candidates += (Join-Path $sdkDir "platform-tools\adb.exe")
+            }
+        }
+    }
+
+    if ($env:ANDROID_HOME) { $candidates += (Join-Path $env:ANDROID_HOME "platform-tools\adb.exe") }
+    if ($env:ANDROID_SDK_ROOT) { $candidates += (Join-Path $env:ANDROID_SDK_ROOT "platform-tools\adb.exe") }
+    if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe") }
+
     foreach ($path in $candidates) {
         if ($path -and (Test-Path $path)) { return $path }
     }
@@ -44,11 +58,13 @@ if ((Test-Path $apiProj) -and -not (Test-PortOpen -HostName "127.0.0.1" -Port 50
             -ArgumentList @("run", "--project", "`"$apiProj`"", "--launch-profile", "http") `
             -WorkingDirectory $ProjectRoot `
             -WindowStyle Minimized
+    } else {
+        Write-Host "[DevSpot][WARNING] 'dotnet' CLI not found. Install .NET 10 SDK and run: dotnet run --project backend/DevSpot.Api --launch-profile http"
     }
 }
 
 # 2. Configure adb reverse & sync emulator GPS location to host PC
-$adb = Find-Adb
+$adb = Find-Adb -RootDir $ProjectRoot
 if ($adb) {
     $deviceLines = & $adb devices 2>$null | Where-Object { $_ -match "\tdevice$" }
     $serials = @()
