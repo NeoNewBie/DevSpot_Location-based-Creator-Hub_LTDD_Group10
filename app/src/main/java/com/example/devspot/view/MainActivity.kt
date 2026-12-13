@@ -131,6 +131,10 @@ class MainActivity : AppCompatActivity() {
     private var pendingMapFocusProjectId: Int? = null
     private var selectedRadarRadius = 5
     private var isRadarRadiusFilterActive = false
+    private var pendingShowRadarScanResults = false
+    private var cachedApiProjects: List<com.example.devspot.data.ProjectDto> = emptyList()
+    private var cachedApiCreators: List<CreatorDto> = emptyList()
+    private var selectedApiCreatorId: Int? = null
     private val mapMarkers = mutableListOf<Marker>()
     private val demoCreators = listOf(
         DemoCreator(
@@ -303,19 +307,28 @@ class MainActivity : AppCompatActivity() {
         osmConfig.osmdroidBasePath = cacheDir
         osmConfig.osmdroidTileCache = tileCacheDir
         osmConfig.userAgentValue = "DevSpot/${BuildConfig.VERSION_NAME} ($packageName)"
-        showScreen(R.layout.activity_splash, addToHistory = false)
-        mainHandler.postDelayed({
-            if (!isFinishing && currentLayout == R.layout.activity_splash) {
-                showScreen(R.layout.activity_login, addToHistory = false)
-            }
-        }, SPLASH_DURATION_MS)
+        if (savedInstanceState != null) {
+            restoreAuthSession(savedInstanceState)
+        }
+        val restoredLayout = savedInstanceState?.getInt(STATE_CURRENT_LAYOUT, 0) ?: 0
+        if (restoredLayout != 0 && (isAuthenticated || restoredLayout == R.layout.activity_login)) {
+            showScreen(restoredLayout, addToHistory = false)
+        } else {
+            showScreen(R.layout.activity_splash, addToHistory = false)
+            mainHandler.postDelayed({
+                if (!isFinishing && currentLayout == R.layout.activity_splash) {
+                    showScreen(R.layout.activity_login, addToHistory = false)
+                }
+            }, SPLASH_DURATION_MS)
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
                     navigationHistory.isNotEmpty() ->
                         showScreen(navigationHistory.removeLast(), addToHistory = false)
-                    isAuthenticated || currentLayout == R.layout.activity_login -> finish()
+                    isAuthenticated || currentLayout == R.layout.activity_login ->
+                        showExitConfirmDialog()
                     else -> showScreen(R.layout.activity_login, addToHistory = false)
                 }
             }
@@ -573,6 +586,7 @@ class MainActivity : AppCompatActivity() {
                                 currentUserEmail = accountEmail
                                 currentUserId = account.userId
                                 isAuthenticated = true
+                                saveAuthSession()
 
                                 val existingProfile = loadUserProfile(accountEmail)
                                 saveUserProfile(
@@ -704,6 +718,7 @@ class MainActivity : AppCompatActivity() {
                 bind(R.id.tvFilterUnread) { setInboxFilter(InboxFilter.UNREAD) }
                 bind(R.id.tvFilterInterview) { setInboxFilter(InboxFilter.INTERVIEW) }
                 bind(R.id.tvFilterOffer) { setInboxFilter(InboxFilter.OFFER) }
+                updateInboxFilterTabs(animate = false)
                 findViewById<EditText>(R.id.etSearchMessages)?.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -799,7 +814,7 @@ class MainActivity : AppCompatActivity() {
 
             R.layout.fragment_recruiter_home -> {
                 bind(R.id.btnFilterRadar) { showScreen(R.layout.bottom_sheet_filter_radar) }
-                bind(R.id.btnOpenCandidate) { showScreen(R.layout.activity_creator_public_profile) }
+                bind(R.id.btnOpenCandidate) { openNearbyCandidatesDialog() }
                 bind(R.id.tvLocationStatus) { showLocationOptions() }
                 bindMapSearch(R.id.etSearchTalent)
                 findViewById<EditText>(R.id.etSearchTalent)?.setOnEditorActionListener { _, _, _ ->
@@ -839,6 +854,7 @@ class MainActivity : AppCompatActivity() {
                     selectedRadarRadius = (radiusBar?.progress ?: selectedRadarRadius).coerceAtLeast(1)
                     selectedRadarTechFilter = techInput?.text?.toString()?.trim().orEmpty()
                     isRadarRadiusFilterActive = true
+                    pendingShowRadarScanResults = true
                     val filterSummary = if (selectedRadarTechFilter.isNotBlank()) {
                         "Đã lọc Radar: ${selectedRadarRadius}km • $selectedRadarTechFilter"
                     } else {
@@ -996,6 +1012,7 @@ class MainActivity : AppCompatActivity() {
                     isAuthenticated = false
                     currentUserEmail = null
                     currentUserId = null
+                    clearAuthSession()
                     cancelPendingLocationRequest()
                     lastVerifiedLocation = null
                     lastVerifiedAtElapsedMs = 0L
@@ -1337,9 +1354,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateProfilePinnedProjectCount(count: Int) {
+        if (currentLayout != R.layout.fragment_creator_profile) return
+        val safeCount = count.coerceAtLeast(0)
+        findViewById<TextView>(R.id.tvPinnedCount)?.text = String.format(Locale.US, "%02d", safeCount)
+        findViewById<TextView>(R.id.tvPinnedProjectsHeader)?.text = "📌 DỰ ÁN ĐÃ GHIM ($safeCount)"
+    }
+
     private fun loadPersonalProjects() {
         val creatorId = currentUserId
         if (creatorId == null) {
+            updateProfilePinnedProjectCount(0)
             setRows(R.id.rvPinnedProjects, listOf(UiRow("Không có phiên đăng nhập", "Đăng nhập lại để tải dự án.")))
             return
         }
@@ -1350,6 +1375,7 @@ class MainActivity : AppCompatActivity() {
                 val response = DevSpotApiClient.service.getCreatorProjects(creatorId)
                 if (currentLayout != R.layout.fragment_creator_profile) return@launch
                 if (!response.isSuccessful) {
+                    updateProfilePinnedProjectCount(0)
                     setRows(
                         R.id.rvPinnedProjects,
                         listOf(UiRow("Không tải được dự án", "Máy chủ trả về HTTP ${response.code()}."))
@@ -1359,6 +1385,7 @@ class MainActivity : AppCompatActivity() {
 
                 val responseProjects = response.body().orEmpty()
                 val projects = responseProjects.filter(::isCleanProject)
+                updateProfilePinnedProjectCount(projects.size)
                 if (responseProjects.isEmpty()) {
                     setRows(
                         R.id.rvPinnedProjects,
@@ -1485,12 +1512,83 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setInboxFilter(filter: InboxFilter) {
+        val changed = inboxFilter != filter
         inboxFilter = filter
+        updateInboxFilterTabs(animate = changed)
         renderInbox()
+    }
+
+    private fun updateInboxFilterTabs(animate: Boolean) {
+        if (currentLayout != R.layout.fragment_inbox) return
+        val tabs = listOf(
+            InboxFilter.ALL to R.id.tvFilterAll,
+            InboxFilter.UNREAD to R.id.tvFilterUnread,
+            InboxFilter.INTERVIEW to R.id.tvFilterInterview,
+            InboxFilter.OFFER to R.id.tvFilterOffer
+        )
+        val activeBg = android.graphics.Color.parseColor("#00FF66")
+        val inactiveBg = android.graphics.Color.parseColor("#1A1A24")
+        val activeText = android.graphics.Color.parseColor("#000000")
+        val inactiveText = android.graphics.Color.parseColor("#A0A0B0")
+
+        var selectedView: TextView? = null
+        tabs.forEach { (tabFilter, viewId) ->
+            val chip = findViewById<TextView>(viewId) ?: return@forEach
+            val isSelected = tabFilter == inboxFilter
+            chip.setBackgroundColor(if (isSelected) activeBg else inactiveBg)
+            chip.setTextColor(if (isSelected) activeText else inactiveText)
+            chip.setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            if (isSelected) {
+                selectedView = chip
+                if (animate) {
+                    chip.animate().cancel()
+                    chip.scaleX = 0.92f
+                    chip.scaleY = 0.92f
+                    chip.alpha = 0.75f
+                    chip.animate()
+                        .scaleX(1.0f)
+                        .scaleY(1.0f)
+                        .alpha(1.0f)
+                        .setDuration(180L)
+                        .start()
+                } else {
+                    chip.scaleX = 1.0f
+                    chip.scaleY = 1.0f
+                    chip.alpha = 1.0f
+                }
+            } else {
+                chip.animate().cancel()
+                chip.scaleX = 1.0f
+                chip.scaleY = 1.0f
+                chip.alpha = 1.0f
+            }
+        }
+
+        selectedView?.let { activeChip ->
+            val scrollView = activeChip.parent?.parent as? android.widget.HorizontalScrollView
+            scrollView?.post {
+                val targetX = (activeChip.left - (scrollView.width - activeChip.width) / 2).coerceAtLeast(0)
+                if (animate) {
+                    scrollView.smoothScrollTo(targetX, 0)
+                } else {
+                    scrollView.scrollTo(targetX, 0)
+                }
+            }
+        }
+    }
+
+    private fun showExitConfirmDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Thoát DEVSPOT")
+            .setMessage("Bạn có muốn thoát DEVSPOT?")
+            .setPositiveButton("Có") { _, _ -> finish() }
+            .setNegativeButton("Không", null)
+            .show()
     }
 
     private fun renderInbox() {
         if (currentLayout != R.layout.fragment_inbox) return
+        updateInboxFilterTabs(animate = false)
         val unreadCount = inboxEntries.sumOf { it.unreadCount }
         findViewById<TextView>(R.id.tvFilterUnread)?.text = "Chưa đọc ($unreadCount)"
         val filtered = inboxEntries.filter { entry ->
@@ -2100,6 +2198,14 @@ class MainActivity : AppCompatActivity() {
                 val visibleProjects = projects.filter {
                     it.latitude != null && it.longitude != null && isCleanProject(it)
                 }
+                cachedApiProjects = visibleProjects
+                if (creators.isNotEmpty()) {
+                    cachedApiCreators = creators
+                }
+                val totalProjectsCount = (visibleProjects.size + demoProjects.size).coerceAtLeast(visibleProjects.size)
+                val totalCreatorsCount = if (creators.isNotEmpty()) creators.size else demoCreators.size
+                findViewById<TextView>(R.id.tvTalentCount)?.text =
+                    "$totalProjectsCount Đồ án & $totalCreatorsCount ứng viên sẵn sàng"
                 val focusedProject = visibleProjects.firstOrNull { it.projectId == pendingMapFocusProjectId }
 
                 if (focusedProject != null) {
@@ -2132,7 +2238,15 @@ class MainActivity : AppCompatActivity() {
                 applyMapSearch()
                 syncMiniMapMarkers()
                 view.invalidate()
+                if (pendingShowRadarScanResults) {
+                    pendingShowRadarScanResults = false
+                    showRadarScanResultsDialog()
+                }
             } catch (_: Exception) {
+                if (pendingShowRadarScanResults && currentLayout in mapLayouts()) {
+                    pendingShowRadarScanResults = false
+                    showRadarScanResultsDialog()
+                }
             }
         }
     }
@@ -2273,8 +2387,219 @@ class MainActivity : AppCompatActivity() {
         val techSuffix = if (techFilter.isNotBlank()) " • $techFilter" else ""
         findViewById<TextView>(R.id.tvMapDemoBadge)?.text =
             "$visibleCount ghim đồ án & Creator • $radiusLabel$techSuffix"
+        findViewById<TextView>(R.id.tvRadarRadiusBadge)?.text = radiusLabel
         syncMiniMapMarkers()
         mapView?.invalidate()
+    }
+
+    private fun showRadarScanResultsDialog() {
+        if (isFinishing || currentLayout !in mapLayouts()) return
+        val maxDistanceMeters = selectedRadarRadius * 1000f
+        val techFilter = selectedRadarTechFilter.trim()
+        val distanceBuf = FloatArray(1)
+
+        data class ScannedProjectItem(
+            val title: String,
+            val subtitle: String,
+            val distanceMeters: Float,
+            val apiProject: com.example.devspot.data.ProjectDto? = null,
+            val demoProject: DemoProject? = null
+        )
+
+        val scanned = mutableListOf<ScannedProjectItem>()
+        val seenTitles = mutableSetOf<String>()
+
+        cachedApiProjects.forEach { project ->
+            val lat = project.latitude ?: return@forEach
+            val lon = project.longitude ?: return@forEach
+            Location.distanceBetween(currentMapCenter.latitude, currentMapCenter.longitude, lat, lon, distanceBuf)
+            val dist = distanceBuf[0]
+            val title = repairMojibake(project.title)
+            val desc = repairMojibake(project.tagline ?: project.description.orEmpty())
+            val matchesTech = techFilter.isEmpty() ||
+                title.contains(techFilter, ignoreCase = true) ||
+                desc.contains(techFilter, ignoreCase = true)
+            if (dist <= maxDistanceMeters && matchesTech) {
+                seenTitles.add(title.trim().lowercase())
+                scanned.add(
+                    ScannedProjectItem(
+                        title = title,
+                        subtitle = desc.ifBlank { "Dự án từ máy chủ" },
+                        distanceMeters = dist,
+                        apiProject = project
+                    )
+                )
+            }
+        }
+
+        demoMapPins().forEach { pin ->
+            val lat = DEFAULT_DANANG_LAT + pin.latitudeOffset
+            val lon = DEFAULT_DANANG_LON + pin.longitudeOffset
+            Location.distanceBetween(currentMapCenter.latitude, currentMapCenter.longitude, lat, lon, distanceBuf)
+            val dist = distanceBuf[0]
+            val title = repairMojibake(pin.item.title)
+            if (title.trim().lowercase() in seenTitles) return@forEach
+            val desc = repairMojibake(pin.item.description)
+            val matchesTech = techFilter.isEmpty() ||
+                title.contains(techFilter, ignoreCase = true) ||
+                desc.contains(techFilter, ignoreCase = true)
+            if (dist <= maxDistanceMeters && matchesTech) {
+                val matchedDemo = demoProjects.firstOrNull {
+                    it.title.equals(pin.item.title, ignoreCase = true)
+                }
+                scanned.add(
+                    ScannedProjectItem(
+                        title = title,
+                        subtitle = desc,
+                        distanceMeters = dist,
+                        demoProject = matchedDemo
+                    )
+                )
+            }
+        }
+
+        val sorted = scanned.sortedBy { it.distanceMeters }
+        val techNote = if (techFilter.isNotBlank()) " • $techFilter" else ""
+        if (sorted.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Kết quả quét Radar (${selectedRadarRadius} km$techNote)")
+                .setMessage("Không tìm thấy dự án nào trong bán kính ${selectedRadarRadius} km quanh vị trí hiện tại.")
+                .setPositiveButton("Điều chỉnh bộ lọc") { _, _ ->
+                    showScreen(R.layout.bottom_sheet_filter_radar)
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
+            return
+        }
+
+        val labels = sorted.map { item ->
+            val km = item.distanceMeters / 1000f
+            String.format(Locale.US, "%s (%.1f km)\n%s", item.title, km, item.subtitle)
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Đã quét ${sorted.size} dự án (${selectedRadarRadius} km$techNote)")
+            .setItems(labels) { _, which ->
+                val chosen = sorted[which]
+                if (chosen.apiProject != null) {
+                    selectedApiProject = chosen.apiProject
+                    showScreen(R.layout.activity_project_detail)
+                } else if (chosen.demoProject != null) {
+                    selectedApiProject = null
+                    selectedDemoProject = chosen.demoProject
+                    findDemoCreator(chosen.demoProject.creatorId)?.let { selectedDemoCreator = it }
+                    showScreen(R.layout.activity_project_detail)
+                } else {
+                    showScreen(R.layout.activity_project_detail)
+                }
+            }
+            .setNeutralButton("Đổi bán kính") { _, _ ->
+                showScreen(R.layout.bottom_sheet_filter_radar)
+            }
+            .setNegativeButton("Xem bản đồ", null)
+            .show()
+    }
+
+    private fun openNearbyCandidatesDialog() {
+        fun showCandidatePicker(apiCreators: List<CreatorDto>) {
+            if (isFinishing) return
+            val distanceBuf = FloatArray(1)
+
+            data class NearbyCandidate(
+                val demoCreator: DemoCreator,
+                val apiUserId: Int?,
+                val distanceMeters: Float?
+            )
+
+            val candidates = mutableListOf<NearbyCandidate>()
+            val seenNames = mutableSetOf<String>()
+
+            apiCreators.forEach { api ->
+                val cleanName = repairMojibake(api.fullName).trim()
+                if (cleanName.isEmpty()) return@forEach
+                seenNames.add(cleanName.lowercase())
+                val dist = if (api.latitude != null && api.longitude != null) {
+                    Location.distanceBetween(
+                        currentMapCenter.latitude,
+                        currentMapCenter.longitude,
+                        api.latitude,
+                        api.longitude,
+                        distanceBuf
+                    )
+                    distanceBuf[0]
+                } else null
+                val existingDemo = demoCreators.firstOrNull {
+                    it.name.trim().equals(cleanName, ignoreCase = true)
+                }
+                val demoModel = DemoCreator(
+                    id = existingDemo?.id ?: "api-creator-${api.userId}",
+                    name = cleanName,
+                    headline = repairMojibake(api.headline ?: existingDemo?.headline ?: "Creator DevSpot"),
+                    school = repairMojibake(api.school ?: existingDemo?.school ?: api.location ?: "Đà Nẵng"),
+                    bio = existingDemo?.bio ?: "Creator đang hoạt động trên DevSpot Radar.",
+                    skills = repairMojibake(api.skills ?: existingDemo?.skills ?: "Kotlin • Android • Backend")
+                )
+                candidates.add(NearbyCandidate(demoModel, api.userId, dist))
+            }
+
+            if (candidates.isEmpty()) {
+                val pins = demoMapPins()
+                demoCreators.forEachIndexed { index, creator ->
+                    if (creator.name.trim().lowercase() in seenNames) return@forEachIndexed
+                    val pin = pins.getOrNull(index)
+                    val dist = if (pin != null) {
+                        Location.distanceBetween(
+                            currentMapCenter.latitude,
+                            currentMapCenter.longitude,
+                            DEFAULT_DANANG_LAT + pin.latitudeOffset,
+                            DEFAULT_DANANG_LON + pin.longitudeOffset,
+                            distanceBuf
+                        )
+                        distanceBuf[0]
+                    } else null
+                    candidates.add(NearbyCandidate(creator, null, dist))
+                }
+            }
+
+            val sorted = candidates.sortedBy { it.distanceMeters ?: Float.MAX_VALUE }
+            if (sorted.isEmpty()) {
+                Toast.makeText(this, "Chưa có ứng viên nào gần khu vực của bạn.", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            val labels = sorted.map { item ->
+                val distText = item.distanceMeters?.let {
+                    String.format(Locale.US, " • %.1f km", it / 1000f)
+                } ?: ""
+                "${item.demoCreator.name}$distText\n${item.demoCreator.headline} • ${item.demoCreator.school}"
+            }.toTypedArray()
+
+            AlertDialog.Builder(this)
+                .setTitle("Ứng viên gần bạn (${sorted.size})")
+                .setItems(labels) { _, which ->
+                    val chosen = sorted[which]
+                    showCreatorProfile(chosen.demoCreator, chosen.apiUserId)
+                }
+                .setNegativeButton("Đóng", null)
+                .show()
+        }
+
+        if (cachedApiCreators.isNotEmpty()) {
+            showCandidatePicker(cachedApiCreators)
+            return
+        }
+
+        lifecycleScope.launch {
+            val loaded = try {
+                val response = DevSpotApiClient.service.getCreators()
+                if (response.isSuccessful) {
+                    response.body().orEmpty().also { cachedApiCreators = it }
+                } else emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            showCandidatePicker(loaded)
+        }
     }
 
     private fun startLiveLocationUpdates() {
@@ -2474,8 +2799,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCreatorProfile(creator: DemoCreator) {
+        showCreatorProfile(creator, null)
+    }
+
+    private fun showCreatorProfile(creator: DemoCreator, apiUserId: Int?) {
         selectedApiProject = null
         selectedInterviewCreatorId = null
+        selectedApiCreatorId = apiUserId
         selectedDemoCreator = creator
         showScreen(R.layout.activity_creator_public_profile)
     }
@@ -2557,10 +2887,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openChatWith(creator: DemoCreator, preview: String) {
-        chatPartnerId = null
-        chatPartnerName = creator.name
-        chatPreviewMessage = preview
-        showScreen(R.layout.activity_chat_detail)
+        val knownId = selectedApiCreatorId?.takeIf {
+            selectedDemoCreator.name.equals(creator.name, ignoreCase = true)
+        } ?: cachedApiCreators.firstOrNull {
+            it.fullName.trim().equals(creator.name.trim(), ignoreCase = true)
+        }?.userId
+
+        if (knownId != null) {
+            if (knownId == currentUserId) {
+                Toast.makeText(this, "Bạn không thể tự nhắn tin cho chính mình.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            openChatWith(knownId, creator.name, preview)
+            return
+        }
+
+        lifecycleScope.launch {
+            try {
+                val response = DevSpotApiClient.service.getCreators()
+                if (!response.isSuccessful) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Không tải được ID tài khoản người nhận (HTTP ${response.code()}).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val creators = response.body().orEmpty()
+                cachedApiCreators = creators
+                val matched = creators.firstOrNull {
+                    it.fullName.trim().equals(creator.name.trim(), ignoreCase = true)
+                }
+                if (matched == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Tài khoản ${creator.name} chưa có trên máy chủ.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                if (matched.userId == currentUserId) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Bạn không thể tự nhắn tin cho chính mình.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+                openChatWith(matched.userId, matched.fullName, preview)
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Không kết nối được máy chủ để lấy ID tài khoản người nhận.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun openChatWith(userId: Int, name: String, preview: String) {
@@ -3167,6 +3549,7 @@ class MainActivity : AppCompatActivity() {
                     currentUserEmail = email
                     currentUserId = account.userId
                     isAuthenticated = true
+                    saveAuthSession()
 
                     val newProfile = UserProfile(
                         email = email,
@@ -4818,7 +5201,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_CURRENT_LAYOUT, currentLayout)
+        outState.putBoolean(STATE_IS_AUTHENTICATED, isAuthenticated)
+        outState.putBoolean(STATE_RECRUITER_MODE, recruiterMode)
+        currentUserId?.let { outState.putInt(STATE_USER_ID, it) }
+        currentUserEmail?.let { outState.putString(STATE_USER_EMAIL, it) }
+    }
+
+    private fun saveAuthSession() {
+        getSharedPreferences(AUTH_SESSION_PREFERENCES, MODE_PRIVATE).edit().apply {
+            putBoolean(STATE_IS_AUTHENTICATED, isAuthenticated)
+            putBoolean(STATE_RECRUITER_MODE, recruiterMode)
+            val uid = currentUserId
+            if (uid != null) putInt(STATE_USER_ID, uid) else remove(STATE_USER_ID)
+            putString(STATE_USER_EMAIL, currentUserEmail)
+            apply()
+        }
+    }
+
+    private fun restoreAuthSession(savedInstanceState: Bundle?) {
+        val prefs = getSharedPreferences(AUTH_SESSION_PREFERENCES, MODE_PRIVATE)
+        val restoredAuth = savedInstanceState?.getBoolean(STATE_IS_AUTHENTICATED, false)
+            ?: prefs.getBoolean(STATE_IS_AUTHENTICATED, false)
+        if (!restoredAuth) return
+        val uid = when {
+            savedInstanceState?.containsKey(STATE_USER_ID) == true -> savedInstanceState.getInt(STATE_USER_ID, -1)
+            prefs.contains(STATE_USER_ID) -> prefs.getInt(STATE_USER_ID, -1)
+            else -> -1
+        }
+        if (uid <= 0) return
+        isAuthenticated = true
+        currentUserId = uid
+        recruiterMode = savedInstanceState?.getBoolean(STATE_RECRUITER_MODE, false)
+            ?: prefs.getBoolean(STATE_RECRUITER_MODE, false)
+        currentUserEmail = savedInstanceState?.getString(STATE_USER_EMAIL)
+            ?: prefs.getString(STATE_USER_EMAIL, null)
+    }
+
+    private fun clearAuthSession() {
+        getSharedPreferences(AUTH_SESSION_PREFERENCES, MODE_PRIVATE).edit().clear().apply()
+    }
+
     private companion object {
+        const val AUTH_SESSION_PREFERENCES = "devspot_auth_session"
+        const val STATE_CURRENT_LAYOUT = "state_current_layout"
+        const val STATE_IS_AUTHENTICATED = "state_is_authenticated"
+        const val STATE_RECRUITER_MODE = "state_recruiter_mode"
+        const val STATE_USER_ID = "state_user_id"
+        const val STATE_USER_EMAIL = "state_user_email"
         const val SPLASH_DURATION_MS = 1_500L
         const val SAVED_ITEMS_PREFERENCES = "devspot_saved_items"
         const val SAVED_CREATORS_KEY = "saved_creators"
