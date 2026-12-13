@@ -19,7 +19,7 @@ Tài liệu này mô tả điều hướng hiện tại của ứng dụng Andro
 - **Radar**: bản đồ tải dự án và Creator công khai từ API; chạm ghim dự án mở chi tiết. Ô tìm kiếm lọc tên/mô tả ghim. Chạm trạng thái vị trí để lấy GPS hoặc nhập tọa độ; nhấn giữ bản đồ để đặt vị trí tùy chỉnh.
 - Trên Radar, hai nút Tin nhắn và Thông báo ở thanh trên mở trực tiếp Hộp thư và Dòng thông báo.
 - **Khám phá**: xem cụm trường học/cộng đồng mẫu.
-- **Hồ sơ**: xem và chỉnh sửa hồ sơ Creator ở chế độ xem trước.
+- **Hồ sơ**: xem và chỉnh sửa hồ sơ Creator (lưu cục bộ trên thiết bị qua `SharedPreferences`, chưa đồng bộ backend).
 - **Đã lưu**: hiển thị các dự án đã đánh dấu. Trong chi tiết dự án, chạm biểu tượng lưu để thêm/bỏ dự án.
 - Hộp thư tải tin nhắn/lời mời từ API, lọc tất cả/chưa đọc/phỏng vấn/offer và tìm theo tên/nội dung. Tin nhắn gửi lên backend; các thao tác theo dõi/kết bạn vẫn lưu cục bộ hoặc xem trước.
 - Dòng thông báo minh họa lời mời phỏng vấn, lượt xem dự án và kết nối mới.
@@ -28,7 +28,7 @@ Tài liệu này mô tả điều hướng hiện tại của ứng dụng Andro
 
 - **Radar**: xem dự án và Creator từ API; tìm kiếm tên/nội dung ghim. Chạm ghim Creator để mở thông tin và gửi lời mời; lời mời được lưu backend. Có lối tắt Tin nhắn/Thông báo và có thể lấy GPS hoặc chỉnh tọa độ.
 - **Đã lưu**: chỉ hiển thị hồ sơ Creator đã lưu, không trộn với dự án của Creator. Từ hồ sơ công khai, dùng “Lưu hồ sơ Creator” để thêm hoặc bỏ hồ sơ; chọn một dòng trong danh sách để mở lại hồ sơ.
-- **Công ty**: xem hồ sơ công ty và các thao tác chỉnh sửa đang ở chế độ xem trước.
+- **Công ty**: xem hồ sơ công ty mẫu và chỉnh sửa cục bộ trên thiết bị (`SharedPreferences`, chưa đồng bộ backend).
 - Trang Công ty có nút Cài đặt hệ thống và quay lại Radar. Hộp thư, chat, lọc và trạng thái lời mời lấy dữ liệu từ backend.
 - Trang hồ sơ Creator của Recruiter cung cấp lưu hồ sơ cục bộ, nhắn tin và mời phỏng vấn. Creator không nhìn thấy nút lưu ứng viên hay nút mời phỏng vấn.
 
@@ -48,10 +48,10 @@ Tài liệu này mô tả điều hướng hiện tại của ứng dụng Andro
 ## 4. Lưu dữ liệu và giới hạn đồng bộ
 
 - Danh sách Creator đã lưu, dự án đã lưu và kết nối bạn bè được ghi vào `SharedPreferences`, tách theo email của tài khoản đang đăng nhập; dữ liệu tồn tại sau khi đóng/mở lại ứng dụng trên cùng thiết bị.
-- Hai danh sách này chưa được đồng bộ lên SQL Server/API và không tự chia sẻ giữa các thiết bị.
+- Các danh sách này chưa được đồng bộ lên SQL Server/API và không tự chia sẻ giữa các thiết bị.
 - Bản đồ lấy Creator/dự án có tọa độ từ API. Khi vị trí người dùng chưa xác định, bản đồ không đánh dấu tọa độ mặc định là vị trí hiện tại; các dự án không có tọa độ không được đặt ghim giả.
-- Like, follow, bình luận, đánh giá, lọc bán kính/công nghệ và các thay đổi hồ sơ vẫn là dữ liệu mẫu hoặc chỉ lưu cục bộ; không nên hiểu là đã được lưu trên máy chủ.
-- Đăng ký, reset mật khẩu, dự án, tin nhắn/đọc tin và lời mời/phản hồi được lưu qua API/SQL Server. Chế độ quyền riêng tư, hồ sơ chỉnh sửa và dữ liệu tương tác khác vẫn lưu cục bộ hoặc chỉ là xem trước.
+- Like, follow, lọc bán kính/công nghệ và các thay đổi hồ sơ vẫn là dữ liệu mẫu hoặc chỉ lưu cục bộ; không nên hiểu là đã được lưu trên máy chủ.
+- Đăng ký, reset mật khẩu, dự án, bình luận và đánh giá dự án, tin nhắn/đọc tin và lời mời/phản hồi được lưu qua API/SQL Server. Chế độ quyền riêng tư, hồ sơ chỉnh sửa và dữ liệu tương tác khác vẫn lưu cục bộ hoặc chỉ là xem trước.
 - Đăng xuất đưa người dùng về màn đăng nhập. Danh sách cục bộ theo email không bị xóa khi đăng xuất.
 
 ## 5. Quy tắc quay lại

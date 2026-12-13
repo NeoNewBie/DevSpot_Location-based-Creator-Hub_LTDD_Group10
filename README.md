@@ -6,6 +6,7 @@ Mạng xã hội Bản đồ Portfolio (Location-based Creator Hub). Sinh viên 
 
 - [Tổng quan ứng dụng và rà soát giao diện](docs/APP_OVERVIEW.md)
 - [Luồng giao diện Creator/Recruiter](docs/UI_LOGIC.md)
+- [Danh sách tài khoản demo](docs/APP_ACCOUNT.MD)
 - [Schema SQL Server và dữ liệu mẫu Creator/Project/Map](database/DevSpot_CreatorHub.sql)
 
 ## Chạy API kết nối SQL Server (khi clone sang máy khác)
@@ -20,11 +21,11 @@ Mạng xã hội Bản đồ Portfolio (Location-based Creator Hub). Sinh viên 
    - **Android Emulator:** app tự động gọi `http://10.0.2.2:5080/` (không cần `adb reverse`).
    - **Điện thoại thật cắm cáp USB:** app tự gọi `http://127.0.0.1:5080/` (tự chạy `adb reverse tcp:5080 tcp:5080` khi build trên Windows).
    - **Điện thoại thật qua Wi-Fi LAN:** thêm `devspotApiBaseUrl=http://<IP-MAY-TINH>:5080/` vào file `local.properties` (hoặc truyền `-PdevspotApiBaseUrl=...`), chạy API trên `http://0.0.0.0:5080` và cho phép cổng `5080` qua firewall.
-5. Đăng nhập bằng tài khoản có trong `docs/APP_ACCOUNT.MD`.
+5. Đăng nhập bằng tài khoản có trong [docs/APP_ACCOUNT.MD](docs/APP_ACCOUNT.MD).
 
-Android gọi API cho đăng nhập/đăng ký, khôi phục mật khẩu, bản đồ Creator/dự án, dự án cá nhân, hộp thư, chat và lời mời phỏng vấn. Nếu API không truy cập được, app hiển thị lỗi thay vì giả đăng nhập hoặc báo lưu thành công. Các thao tác xã hội chưa có endpoint vẫn là bản xem trước.
+Android gọi API cho đăng nhập/đăng ký, khôi phục mật khẩu, bản đồ Creator/dự án, dự án cá nhân, bình luận và đánh giá dự án, hộp thư, chat và lời mời phỏng vấn. Nếu API không truy cập được, app hiển thị lỗi thay vì giả đăng nhập hoặc báo lưu thành công. Các thao tác xã hội chưa có endpoint (Like, Follow, Bookmark, tin báo) vẫn là bản xem trước hoặc lưu cục bộ trên thiết bị.
 
-Để chạy trên thiết bị thật, đặt `devspotApiBaseUrl` thành địa chỉ API có thể truy cập từ thiết bị (không dùng `10.0.2.2` hoặc `localhost` ngoài emulator), ví dụ:
+Ví dụ build APK cho điện thoại thật kết nối qua Wi-Fi LAN (thay IP bằng địa chỉ LAN của máy chạy API):
 
 ```powershell
 .\gradlew.bat :app:assembleDebug -PdevspotApiBaseUrl=http://192.168.1.10:5080/
@@ -34,5 +35,8 @@ Khôi phục mật khẩu cần cấu hình SMTP ở backend bằng biến môi 
 
 Android chỉ gọi API; chuỗi kết nối SQL Server và thông tin SMTP chỉ nằm ở backend, không đóng gói vào APK. HTTP và Windows Integrated Security chỉ dùng cho môi trường phát triển cục bộ; triển khai thật cần HTTPS, bảo vệ API bằng xác thực/ủy quyền và cấu hình máy chủ phù hợp.
 
-// Chạy API trên terminal
+## Lệnh chạy nhanh API trên terminal
+
+```powershell
 dotnet run --project backend/DevSpot.Api --launch-profile http
+```
