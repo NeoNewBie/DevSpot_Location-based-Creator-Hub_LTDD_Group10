@@ -218,7 +218,7 @@ BEGIN
         InvitationId INT IDENTITY(1,1) PRIMARY KEY,
         RecruiterId  INT NOT NULL REFERENCES dbo.RecruiterProfiles(UserId),
         CreatorId    INT NOT NULL REFERENCES dbo.CreatorProfiles(UserId),
-        ProjectId    INT NULL REFERENCES dbo.Projects(ProjectId),
+        ProjectId    INT NULL REFERENCES dbo.Projects(ProjectId) ON DELETE SET NULL,
         ScheduledAt  DATETIME2 NULL,
         Location     NVARCHAR(300) NULL,
         SalaryOffer  NVARCHAR(100) NULL,

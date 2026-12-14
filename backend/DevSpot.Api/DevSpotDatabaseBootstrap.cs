@@ -13,56 +13,105 @@ internal static class DevSpotDatabaseBootstrap
         @"(localdb)\MSSQLLocalDB"
     ];
 
+    private static readonly string[] RequiredTables =
+    [
+        "dbo.Users",
+        "dbo.UserPasswordResetTokens",
+        "dbo.CreatorProfiles",
+        "dbo.Companies",
+        "dbo.RecruiterProfiles",
+        "dbo.Projects",
+        "dbo.Messages",
+        "dbo.InterviewInvitations",
+        "dbo.ProjectComments",
+        "dbo.ProjectReviews"
+    ];
+
     public static void Initialize(IConfiguration configuration, IHostEnvironment environment, ILogger logger)
     {
         var configured = configuration.GetConnectionString("DevSpot");
         var candidates = BuildCandidates(configured, environment.IsDevelopment());
 
-        var probeResult = FindFirstReachableCandidate(candidates);
-        if (probeResult is not null &&
-            EnsureDatabaseReady(probeResult, environment.ContentRootPath, logger, out var resolvedConnectionString))
+        if (candidates.Count == 0)
         {
-            configuration["ConnectionStrings:DevSpot"] = resolvedConnectionString;
-            var info = new SqlConnectionStringBuilder(resolvedConnectionString);
-            logger.LogInformation(
-                "[DevSpot] Using SQL Server '{DataSource}', database '{Database}'.",
-                info.DataSource,
-                info.InitialCatalog);
+            logger.LogWarning(
+                "[DevSpot] No SQL Server connection string configured. " +
+                "Set ConnectionStrings:DevSpot in backend/DevSpot.Api/appsettings.Local.json.");
             return;
         }
 
+        // Always try explicitly configured candidate first so a faster fallback instance never overrides it.
+        var startIndex = 0;
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var configuredProbe = ProbeCandidate(candidates[0], CancellationToken.None);
+            if (configuredProbe is not null &&
+                EnsureDatabaseReady(configuredProbe, environment.ContentRootPath, logger, out var configuredResolved))
+            {
+                ApplyResolvedConnection(configuration, configuredResolved, logger);
+                return;
+            }
+            startIndex = 1;
+        }
+
+        var remaining = candidates.Skip(startIndex).ToList();
+        foreach (var probeResult in ProbeCandidatesInPriorityOrder(remaining))
+        {
+            if (EnsureDatabaseReady(probeResult, environment.ContentRootPath, logger, out var resolvedConnectionString))
+            {
+                ApplyResolvedConnection(configuration, resolvedConnectionString, logger);
+                return;
+            }
+        }
+
         logger.LogWarning(
-            "[DevSpot] Could not connect to any local SQL Server instance. " +
+            "[DevSpot] Could not connect to or initialize any local SQL Server instance. " +
             "Ensure SQL Server is running or set ConnectionStrings:DevSpot in backend/DevSpot.Api/appsettings.Local.json.");
+    }
+
+    private static void ApplyResolvedConnection(
+        IConfiguration configuration,
+        string resolvedConnectionString,
+        ILogger logger)
+    {
+        configuration["ConnectionStrings:DevSpot"] = resolvedConnectionString;
+        var info = new SqlConnectionStringBuilder(resolvedConnectionString);
+        logger.LogInformation(
+            "[DevSpot] Using SQL Server '{DataSource}', database '{Database}'.",
+            info.DataSource,
+            info.InitialCatalog);
     }
 
     private sealed record ProbeResult(string TargetConnectionString, bool DatabaseExists);
 
-    private static ProbeResult? FindFirstReachableCandidate(List<string> candidates)
+    private static IEnumerable<ProbeResult> ProbeCandidatesInPriorityOrder(List<string> candidates)
     {
         if (candidates.Count == 0)
         {
-            return null;
+            yield break;
         }
 
-        using var cts = new CancellationTokenSource();
-        var pending = candidates
-            .Select(candidate => Task.Run(() => ProbeCandidate(candidate, cts.Token), cts.Token))
+        var tasks = candidates
+            .Select(candidate => Task.Run(() => ProbeCandidate(candidate, CancellationToken.None)))
             .ToList();
 
-        while (pending.Count > 0)
+        foreach (var task in tasks)
         {
-            var completed = Task.WhenAny(pending).GetAwaiter().GetResult();
-            pending.Remove(completed);
-
-            if (completed.Status == TaskStatus.RanToCompletion && completed.Result is not null)
+            ProbeResult? result = null;
+            try
             {
-                cts.Cancel();
-                return completed.Result;
+                result = task.GetAwaiter().GetResult();
+            }
+            catch
+            {
+                // Ignore failed fallback probes.
+            }
+
+            if (result is not null)
+            {
+                yield return result;
             }
         }
-
-        return null;
     }
 
     private static ProbeResult? ProbeCandidate(string connectionString, CancellationToken cancellationToken)
@@ -128,6 +177,9 @@ internal static class DevSpotDatabaseBootstrap
     {
         resolvedConnectionString = probe.TargetConnectionString;
         var targetBuilder = new SqlConnectionStringBuilder(probe.TargetConnectionString);
+        var databaseName = string.IsNullOrWhiteSpace(targetBuilder.InitialCatalog)
+            ? DefaultDatabaseName
+            : targetBuilder.InitialCatalog;
 
         if (probe.DatabaseExists)
         {
@@ -136,15 +188,23 @@ internal static class DevSpotDatabaseBootstrap
                 using var connection = new SqlConnection(probe.TargetConnectionString);
                 connection.Open();
 
-                if (!HasUsersTable(connection))
+                if (!HasRequiredSchema(connection))
                 {
-                    RunSchemaScriptIfFound(connection, contentRootPath, logger);
+                    if (!RunSchemaScriptIfFound(connection, contentRootPath, databaseName, logger))
+                    {
+                        return false;
+                    }
                 }
 
                 return true;
             }
-            catch (SqlException)
+            catch (SqlException ex)
             {
+                logger.LogWarning(
+                    ex,
+                    "[DevSpot] Failed preparing existing database '{Database}' on '{DataSource}'.",
+                    databaseName,
+                    targetBuilder.DataSource);
                 return false;
             }
         }
@@ -163,12 +223,17 @@ internal static class DevSpotDatabaseBootstrap
             logger.LogInformation(
                 "[DevSpot] SQL Server '{DataSource}' is reachable. Initializing database '{Database}'...",
                 masterBuilder.DataSource,
-                targetBuilder.InitialCatalog);
+                databaseName);
 
-            return RunSchemaScriptIfFound(masterConnection, contentRootPath, logger);
+            return RunSchemaScriptIfFound(masterConnection, contentRootPath, databaseName, logger);
         }
-        catch (SqlException)
+        catch (SqlException ex)
         {
+            logger.LogWarning(
+                ex,
+                "[DevSpot] Failed creating or seeding database '{Database}' on '{DataSource}'.",
+                databaseName,
+                masterBuilder.DataSource);
             return false;
         }
     }
@@ -219,14 +284,26 @@ internal static class DevSpotDatabaseBootstrap
         return candidates;
     }
 
-    private static bool HasUsersTable(SqlConnection connection)
+    private static bool HasRequiredSchema(SqlConnection connection)
     {
-        using var command = new SqlCommand("SELECT OBJECT_ID(N'dbo.Users', N'U')", connection);
-        var result = command.ExecuteScalar();
-        return result is not null && result != DBNull.Value;
+        foreach (var tableName in RequiredTables)
+        {
+            using var command = new SqlCommand("SELECT OBJECT_ID(@TableName, N'U')", connection);
+            command.Parameters.Add("@TableName", System.Data.SqlDbType.NVarChar, 128).Value = tableName;
+            var result = command.ExecuteScalar();
+            if (result is null || result == DBNull.Value)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
-    private static bool RunSchemaScriptIfFound(SqlConnection connection, string contentRootPath, ILogger logger)
+    private static bool RunSchemaScriptIfFound(
+        SqlConnection connection,
+        string contentRootPath,
+        string targetDatabaseName,
+        ILogger logger)
     {
         var scriptPath = FindSchemaScript(contentRootPath);
         if (scriptPath is null)
@@ -236,6 +313,22 @@ internal static class DevSpotDatabaseBootstrap
         }
 
         var sql = File.ReadAllText(scriptPath);
+        if (!string.Equals(targetDatabaseName, DefaultDatabaseName, StringComparison.OrdinalIgnoreCase))
+        {
+            var escapedLiteral = targetDatabaseName.Replace("'", "''");
+            var escapedIdent = "[" + targetDatabaseName.Replace("]", "]]") + "]";
+            sql = Regex.Replace(
+                sql,
+                @"IF\s+DB_ID\(N'DevSpotCreatorHub'\)\s+IS\s+NULL\s+CREATE\s+DATABASE\s+DevSpotCreatorHub;",
+                $"IF DB_ID(N'{escapedLiteral}') IS NULL CREATE DATABASE {escapedIdent};",
+                RegexOptions.IgnoreCase);
+            sql = Regex.Replace(
+                sql,
+                @"\bUSE\s+DevSpotCreatorHub\s*;",
+                $"USE {escapedIdent};",
+                RegexOptions.IgnoreCase);
+        }
+
         var batches = Regex.Split(sql, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
         foreach (var rawBatch in batches)
@@ -253,7 +346,10 @@ internal static class DevSpotDatabaseBootstrap
             command.ExecuteNonQuery();
         }
 
-        logger.LogInformation("[DevSpot] Database schema and seed data initialized from '{ScriptPath}'.", scriptPath);
+        logger.LogInformation(
+            "[DevSpot] Database '{Database}' schema and seed data initialized from '{ScriptPath}'.",
+            targetDatabaseName,
+            scriptPath);
         return true;
     }
 

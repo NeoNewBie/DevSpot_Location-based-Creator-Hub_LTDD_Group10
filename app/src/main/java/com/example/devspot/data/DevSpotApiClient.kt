@@ -12,6 +12,18 @@ object DevSpotApiClient {
     private const val LOOPBACK_BASE_URL = "http://127.0.0.1:5080/"
     private const val EMULATOR_HOST_FALLBACK = "10.0.2.2"
 
+    @Volatile
+    private var authToken: String? = null
+
+    @Volatile
+    private var useEmulatorHostFallback: Boolean = false
+
+    fun setAuthToken(token: String?) {
+        authToken = token?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun getAuthToken(): String? = authToken
+
     val resolvedBaseUrl: String by lazy {
         val configured = BuildConfig.API_BASE_URL.trim()
         if (configured.isNotEmpty()) {
@@ -23,32 +35,59 @@ object DevSpotApiClient {
 
     private val okHttpClient: OkHttpClient by lazy {
         val hasExplicitConfig = BuildConfig.API_BASE_URL.trim().isNotEmpty()
+        val runningOnEmulator = !hasExplicitConfig && isRunningOnEmulator()
         OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .apply {
-                if (!hasExplicitConfig && isRunningOnEmulator()) {
-                    addInterceptor { chain ->
-                        val request = chain.request()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val token = authToken
+                val authorizedRequest = if (!token.isNullOrBlank() && original.header("Authorization") == null) {
+                    original.newBuilder()
+                        .header("Authorization", "Bearer $token")
+                        .build()
+                } else {
+                    original
+                }
+
+                if (!runningOnEmulator || authorizedRequest.url.host != "127.0.0.1") {
+                    return@addInterceptor chain.proceed(authorizedRequest)
+                }
+
+                if (useEmulatorHostFallback) {
+                    val emulatorRequest = authorizedRequest.newBuilder()
+                        .url(authorizedRequest.url.newBuilder().host(EMULATOR_HOST_FALLBACK).build())
+                        .build()
+                    return@addInterceptor try {
+                        chain.proceed(emulatorRequest)
+                    } catch (fallbackError: IOException) {
+                        // Retry loopback once if reverse tunnel came up later.
                         try {
-                            chain.proceed(request)
-                        } catch (primaryError: IOException) {
-                            if (request.url.host != "127.0.0.1") {
-                                throw primaryError
-                            }
-                            val fallbackUrl = request.url.newBuilder()
-                                .host(EMULATOR_HOST_FALLBACK)
-                                .build()
-                            val fallbackRequest = request.newBuilder()
-                                .url(fallbackUrl)
-                                .build()
-                            try {
-                                chain.proceed(fallbackRequest)
-                            } catch (_: IOException) {
-                                throw primaryError
-                            }
+                            val response = chain.proceed(authorizedRequest)
+                            useEmulatorHostFallback = false
+                            response
+                        } catch (_: IOException) {
+                            throw fallbackError
                         }
+                    }
+                }
+
+                try {
+                    chain.proceed(authorizedRequest)
+                } catch (primaryError: IOException) {
+                    val fallbackUrl = authorizedRequest.url.newBuilder()
+                        .host(EMULATOR_HOST_FALLBACK)
+                        .build()
+                    val fallbackRequest = authorizedRequest.newBuilder()
+                        .url(fallbackUrl)
+                        .build()
+                    try {
+                        val response = chain.proceed(fallbackRequest)
+                        useEmulatorHostFallback = true
+                        response
+                    } catch (_: IOException) {
+                        throw primaryError
                     }
                 }
             }

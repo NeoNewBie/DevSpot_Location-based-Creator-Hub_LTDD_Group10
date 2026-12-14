@@ -37,7 +37,9 @@ data class LoginResponse(
     val userId: Int,
     val email: String,
     val fullName: String,
-    val role: String
+    val role: String,
+    val token: String? = null,
+    val companyName: String? = null
 )
 
 data class CreatorDto(
@@ -67,10 +69,13 @@ data class ProjectDto(
     val location: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationPrivacy: String = "Area",
-    val status: String = "Published",
+    val locationPrivacy: String? = "Area",
+    val status: String? = "Published",
     val createdAt: String? = null
-)
+) {
+    val safeLocationPrivacy: String get() = locationPrivacy ?: "Area"
+    val safeStatus: String get() = status ?: "Published"
+}
 
 data class CreateProjectRequest(
     val creatorId: Int,
@@ -128,12 +133,14 @@ data class InterviewDto(
     val location: String? = null,
     val salaryOffer: String? = null,
     val note: String? = null,
-    val status: String = "Pending",
+    val status: String? = "Pending",
     val createdAt: String? = null,
     val recruiterName: String? = null,
     val creatorName: String? = null,
     val projectTitle: String? = null
-)
+) {
+    val safeStatus: String get() = status ?: "Pending"
+}
 
 data class CreateInterviewRequest(
     val recruiterId: Int,
@@ -146,7 +153,9 @@ data class CreateInterviewRequest(
 )
 
 data class UpdateInterviewStatusRequest(
-    val status: String
+    val status: String,
+    val proposedScheduledAt: String? = null,
+    val note: String? = null
 )
 
 data class ProjectCommentDto(
