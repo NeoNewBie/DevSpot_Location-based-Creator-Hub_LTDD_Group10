@@ -99,7 +99,7 @@ val devEnvScriptPath = rootProject.file("scripts/prepare-dev-env.ps1").absoluteP
 val devEnvRootPath = rootProject.projectDir.absolutePath
 val shouldRunDevEnv = providers.gradleProperty("devspotAutoStart")
     .map { it.equals("true", ignoreCase = true) }
-    .orElse(false)
+    .orElse(true)
     .get() &&
     System.getProperty("os.name").lowercase().contains("windows") &&
     rootProject.file("scripts/prepare-dev-env.ps1").exists()
