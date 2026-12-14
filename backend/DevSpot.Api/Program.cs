@@ -497,7 +497,8 @@ app.MapGet("/api/creators", async (
                    CASE WHEN cp.LocationPrivacy = 'Area'
                         THEN CAST(ROUND(cp.Longitude, 2) AS DECIMAL(9,6))
                         ELSE cp.Longitude END AS Longitude,
-                   skills.SkillNames
+                   skills.SkillNames,
+                   cp.Bio, cp.Major, cp.GithubUrl, cp.PortfolioUrl
             FROM dbo.Users AS u
             INNER JOIN dbo.CreatorProfiles AS cp ON cp.UserId = u.UserId
             OUTER APPLY (
@@ -525,7 +526,11 @@ app.MapGet("/api/creators", async (
                 reader.IsDBNull(4) ? null : reader.GetString(4),
                 reader.IsDBNull(5) ? null : reader.GetDecimal(5),
                 reader.IsDBNull(6) ? null : reader.GetDecimal(6),
-                reader.IsDBNull(7) ? null : reader.GetString(7)));
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.IsDBNull(11) ? null : reader.GetString(11)));
         }
 
         return Results.Ok(creators);
@@ -535,6 +540,72 @@ app.MapGet("/api/creators", async (
         return Results.Problem("Could not retrieve creators.", statusCode: 503);
     }
 }).WithName("GetMapCreators");
+
+app.MapGet("/api/creators/{userId:int}", async (
+    int userId,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var connectionString = configuration.GetConnectionString("DevSpot");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        return Results.Problem("Database not configured.", statusCode: 503);
+    }
+
+    try
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new SqlCommand(
+            """
+            SELECT u.UserId, u.FullName, cp.Headline, cp.School, cp.Location,
+                   CASE WHEN cp.LocationPrivacy = 'Hidden' THEN NULL
+                        WHEN cp.LocationPrivacy = 'Area' THEN CAST(ROUND(cp.Latitude, 2) AS DECIMAL(9,6))
+                        ELSE cp.Latitude END AS Latitude,
+                   CASE WHEN cp.LocationPrivacy = 'Hidden' THEN NULL
+                        WHEN cp.LocationPrivacy = 'Area' THEN CAST(ROUND(cp.Longitude, 2) AS DECIMAL(9,6))
+                        ELSE cp.Longitude END AS Longitude,
+                   skills.SkillNames,
+                   cp.Bio, cp.Major, cp.GithubUrl, cp.PortfolioUrl
+            FROM dbo.Users AS u
+            LEFT JOIN dbo.CreatorProfiles AS cp ON cp.UserId = u.UserId
+            OUTER APPLY (
+                SELECT STRING_AGG(s.SkillName, N', ') AS SkillNames
+                FROM dbo.CreatorSkills AS cs
+                INNER JOIN dbo.Skills AS s ON s.SkillId = cs.SkillId
+                WHERE cs.CreatorId = u.UserId
+            ) AS skills
+            WHERE u.UserId = @UserId AND u.IsActive = 1
+            """,
+            connection);
+        command.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = userId;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return Results.NotFound(new ErrorResponse("Creator not found."));
+        }
+
+        var creator = new CreatorDto(
+            reader.GetInt32(0),
+            reader.GetString(1),
+            reader.IsDBNull(2) ? null : reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetDecimal(5),
+            reader.IsDBNull(6) ? null : reader.GetDecimal(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7),
+            reader.IsDBNull(8) ? null : reader.GetString(8),
+            reader.IsDBNull(9) ? null : reader.GetString(9),
+            reader.IsDBNull(10) ? null : reader.GetString(10),
+            reader.IsDBNull(11) ? null : reader.GetString(11));
+
+        return Results.Ok(creator);
+    }
+    catch (SqlException)
+    {
+        return Results.Problem("Could not retrieve creator profile.", statusCode: 503);
+    }
+}).WithName("GetCreatorById");
 
 app.MapGet("/api/messages/{userId:int}", async (
     int userId,
@@ -1433,7 +1504,11 @@ internal sealed record CreatorDto(
     string? Location,
     decimal? Latitude,
     decimal? Longitude,
-    string? Skills);
+    string? Skills,
+    string? Bio = null,
+    string? Major = null,
+    string? GithubUrl = null,
+    string? PortfolioUrl = null);
 internal sealed record ProjectDto(
     int ProjectId,
     int CreatorId,

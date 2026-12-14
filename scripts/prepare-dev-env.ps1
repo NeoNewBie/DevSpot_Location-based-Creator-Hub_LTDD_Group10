@@ -58,6 +58,15 @@ if ((Test-Path $apiProj) -and -not (Test-PortOpen -HostName "127.0.0.1" -Port 50
             -ArgumentList @("run", "--project", "`"$apiProj`"", "--launch-profile", "http") `
             -WorkingDirectory $ProjectRoot `
             -WindowStyle Minimized
+
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline) {
+            if (Test-PortOpen -HostName "127.0.0.1" -Port 5080 -TimeoutMs 250) {
+                Write-Host "[DevSpot] Backend API is ready on http://localhost:5080"
+                break
+            }
+            Start-Sleep -Milliseconds 250
+        }
     } else {
         Write-Host "[DevSpot][WARNING] 'dotnet' CLI not found. Install .NET 10 SDK and run: dotnet run --project backend/DevSpot.Api --launch-profile http"
     }

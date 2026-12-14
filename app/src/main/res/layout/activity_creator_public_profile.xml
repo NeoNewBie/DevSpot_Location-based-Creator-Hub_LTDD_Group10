@@ -74,6 +74,38 @@
             android:text="Kotlin • Python • TensorFlow • IoT • Git"
             android:textColor="@color/text_main" />
 
+        <LinearLayout
+            android:id="@+id/layoutPublicCreatorLinks"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btnPublicCreatorGithub"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:backgroundTint="@color/bg_panel"
+                android:text="🔗 GitHub"
+                android:textAllCaps="false"
+                android:textColor="@color/text_main"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnPublicCreatorPortfolio"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E2D3D"
+                android:text="📄 CV / Portfolio"
+                android:textAllCaps="false"
+                android:textColor="@color/neon_blue"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -135,6 +135,7 @@ class MainActivity : AppCompatActivity() {
     private var cachedApiProjects: List<com.example.devspot.data.ProjectDto> = emptyList()
     private var cachedApiCreators: List<CreatorDto> = emptyList()
     private var selectedApiCreatorId: Int? = null
+    private var selectedApiCreator: CreatorDto? = null
     private val mapMarkers = mutableListOf<Marker>()
     private val demoCreators = listOf(
         DemoCreator(
@@ -612,7 +613,8 @@ class MainActivity : AppCompatActivity() {
                                 loginFeedback.text = message
                                 loginFeedback.visibility = View.VISIBLE
                             }
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            android.util.Log.e("DevSpotAuth", "Login request failed (${DevSpotApiClient.resolvedBaseUrl})", e)
                             loginFeedback.text =
                                 "Không thể kết nối máy chủ (${DevSpotApiClient.resolvedBaseUrl}). " +
                                     "Kiểm tra mạng và cấu hình API rồi thử lại."
@@ -1036,13 +1038,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             R.layout.activity_project_detail -> {
-                bind(R.id.tvAuthorName) {
-                    if (selectedApiProject == null) {
-                        findDemoCreator(selectedDemoProject.creatorId)?.let(::showCreatorProfile)
-                    } else {
-                        Toast.makeText(this, "Hồ sơ Creator được hiển thị trên Radar.", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                bind(R.id.tvAuthorName) { openCurrentProjectAuthorCv() }
+                bind(R.id.btnViewAuthorCv) { openCurrentProjectAuthorCv() }
                 bind(R.id.btnBookmark) { toggleBookmark() }
                 bind(R.id.btnLikeProject) { toggleProjectLike() }
                 bind(R.id.btnFollowCreator) { toggleProjectAuthorFollow() }
@@ -1231,12 +1228,15 @@ class MainActivity : AppCompatActivity() {
 
             R.layout.activity_creator_public_profile -> {
                 updatePublicCreatorProfile()
+                val isSelfProfile = selectedApiCreatorId != null && selectedApiCreatorId == currentUserId
                 findViewById<Button>(R.id.btnSavePublicCreator)?.visibility =
-                    if (recruiterMode) View.VISIBLE else View.GONE
+                    if (!isSelfProfile && recruiterMode) View.VISIBLE else View.GONE
                 findViewById<Button>(R.id.btnFollowPublicCreator)?.visibility =
-                    if (recruiterMode) View.GONE else View.VISIBLE
+                    if (!isSelfProfile && !recruiterMode) View.VISIBLE else View.GONE
+                findViewById<Button>(R.id.btnMessagePublicCreator)?.visibility =
+                    if (isSelfProfile) View.GONE else View.VISIBLE
                 findViewById<Button>(R.id.btnInvitePublicCreator)?.visibility =
-                    if (recruiterMode) View.VISIBLE else View.GONE
+                    if (!isSelfProfile && recruiterMode) View.VISIBLE else View.GONE
                 updatePublicCreatorSaveButton()
                 updateCreatorConnectionButton()
                 bind(R.id.btnFollowPublicCreator) { toggleCreatorConnection() }
@@ -1245,6 +1245,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 bind(R.id.btnInvitePublicCreator) { showInterviewInvite(selectedDemoCreator) }
                 bind(R.id.btnSavePublicCreator) { toggleSavedCreator() }
+                bind(R.id.btnPublicCreatorGithub) {
+                    openExternalUrl(selectedApiCreator?.githubUrl, "Creator chưa cập nhật liên kết GitHub.")
+                }
+                bind(R.id.btnPublicCreatorPortfolio) {
+                    openExternalUrl(selectedApiCreator?.portfolioUrl, "Creator chưa cập nhật liên kết CV / Portfolio.")
+                }
             }
 
             R.layout.activity_ui_state -> {
@@ -1336,16 +1342,7 @@ class MainActivity : AppCompatActivity() {
 
             R.layout.activity_creator_public_profile -> {
                 updatePublicCreatorProfile()
-                val projects = demoProjects.filter { it.creatorId == selectedDemoCreator.id }
-                setRows(
-                    R.id.rvPublicCreatorProjects,
-                    projects.map { UiRow(it.title, it.techStack) }
-                ) { row ->
-                    demoProjects.firstOrNull { it.title == row.title }?.let {
-                        selectedDemoProject = it
-                        showScreen(R.layout.activity_project_detail)
-                    }
-                }
+                loadPublicCreatorProjects()
             }
 
             R.layout.activity_chat_detail -> {
@@ -2215,6 +2212,14 @@ class MainActivity : AppCompatActivity() {
                         "Đang xem ghim mới màu vàng: ${focusedProject.title}"
                     pendingMapFocusProjectId = null
                 }
+                val apiTitleSet = visibleProjects.map { repairMojibake(it.title).trim().lowercase() }.toSet()
+                val duplicateDemoMarkers = mapMarkers.filter { marker ->
+                    marker.title.orEmpty().trim().lowercase() in apiTitleSet
+                }
+                if (duplicateDemoMarkers.isNotEmpty()) {
+                    mapMarkers.removeAll(duplicateDemoMarkers.toSet())
+                    view.overlays.removeAll(duplicateDemoMarkers.toSet())
+                }
                 visibleProjects.forEach { project ->
                     val marker = Marker(view).apply {
                         position = GeoPoint(project.latitude!!, project.longitude!!)
@@ -2227,8 +2232,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                         setOnMarkerClickListener { _, _ ->
-                            selectedApiProject = project
-                            showScreen(R.layout.activity_project_detail)
+                            showApiProjectPinActions(project)
                             true
                         }
                     }
@@ -2798,14 +2802,167 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showApiProjectPinActions(project: com.example.devspot.data.ProjectDto) {
+        val title = repairMojibake(project.title)
+        val summary = listOfNotNull(
+            project.tagline?.takeIf { it.isNotBlank() },
+            project.description?.takeIf { it.isNotBlank() }
+        ).joinToString("\n", transform = ::repairMojibake).ifBlank { "Dự án trên DevSpot Radar" }
+
+        val author = cachedApiCreators.firstOrNull { it.userId == project.creatorId }
+        val authorLabel = author?.let {
+            listOfNotNull(
+                repairMojibake(it.fullName).takeIf { name -> name.isNotBlank() },
+                it.school?.let(::repairMojibake)?.takeIf { s -> s.isNotBlank() }
+            ).joinToString(" • ")
+        } ?: "Creator #${project.creatorId}"
+
+        val extraInfo = listOfNotNull(
+            author?.skills?.let(::repairMojibake)?.takeIf { it.isNotBlank() },
+            project.location?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+        ).joinToString("\n")
+
+        val message = buildString {
+            append(summary)
+            append("\n\nTác giả: ")
+            append(authorLabel)
+            if (extraInfo.isNotBlank()) {
+                append("\n")
+                append(extraInfo)
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("Chi tiết dự án") { _, _ ->
+                selectedApiProject = project
+                showScreen(R.layout.activity_project_detail)
+            }
+            .setNeutralButton("Xem CV tác giả") { _, _ ->
+                openCreatorProfileByUserId(project.creatorId)
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun creatorDtoToDemoCreator(api: CreatorDto): DemoCreator {
+        val cleanName = repairMojibake(api.fullName).trim().ifEmpty { "Creator #${api.userId}" }
+        val existingDemo = demoCreators.firstOrNull {
+            it.name.trim().equals(cleanName, ignoreCase = true)
+        }
+        val headlineParts = listOfNotNull(
+            api.headline?.let(::repairMojibake)?.takeIf { it.isNotBlank() },
+            api.major?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+        ).distinct()
+        val headline = headlineParts.joinToString(" • ").ifBlank {
+            existingDemo?.headline ?: "Creator DevSpot"
+        }
+        val school = api.school?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+            ?: existingDemo?.school
+            ?: api.location?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+            ?: "Đà Nẵng"
+        val bio = api.bio?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+            ?: existingDemo?.bio
+            ?: "Creator đang hoạt động trên DevSpot Radar."
+        val skills = api.skills?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+            ?: existingDemo?.skills
+            ?: "Kotlin • Android • Backend"
+        return DemoCreator(
+            id = existingDemo?.id ?: "api-creator-${api.userId}",
+            name = cleanName,
+            headline = headline,
+            school = school,
+            bio = bio,
+            skills = skills
+        )
+    }
+
+    private fun openCreatorProfileByUserId(userId: Int) {
+        val cached = cachedApiCreators.firstOrNull { it.userId == userId }
+        if (cached != null) {
+            selectedApiCreator = cached
+            showCreatorProfile(creatorDtoToDemoCreator(cached), cached.userId)
+            // Refresh in background to ensure full CV fields (bio, major, githubUrl, portfolioUrl)
+            lifecycleScope.launch {
+                try {
+                    val response = DevSpotApiClient.service.getCreatorById(userId)
+                    if (response.isSuccessful) {
+                        val fresh = response.body() ?: return@launch
+                        cachedApiCreators = cachedApiCreators.filterNot { it.userId == userId } + fresh
+                        if (currentLayout == R.layout.activity_creator_public_profile && selectedApiCreatorId == userId) {
+                            selectedApiCreator = fresh
+                            selectedDemoCreator = creatorDtoToDemoCreator(fresh)
+                            updatePublicCreatorProfile()
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            return
+        }
+
+        lifecycleScope.launch {
+            try {
+                val response = DevSpotApiClient.service.getCreatorById(userId)
+                if (response.isSuccessful) {
+                    val creator = response.body()
+                    if (creator != null) {
+                        cachedApiCreators = cachedApiCreators.filterNot { it.userId == userId } + creator
+                        selectedApiCreator = creator
+                        showCreatorProfile(creatorDtoToDemoCreator(creator), creator.userId)
+                        return@launch
+                    }
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    "Không tìm thấy hồ sơ CV của Creator #$userId.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Không thể tải hồ sơ CV của tác giả.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun openCurrentProjectAuthorCv() {
+        val apiProject = selectedApiProject
+        if (apiProject != null) {
+            openCreatorProfileByUserId(apiProject.creatorId)
+            return
+        }
+        val demoCreator = findDemoCreator(selectedDemoProject.creatorId) ?: return
+        val matchedApi = cachedApiCreators.firstOrNull {
+            it.fullName.trim().equals(demoCreator.name.trim(), ignoreCase = true)
+        }
+        if (matchedApi != null) {
+            openCreatorProfileByUserId(matchedApi.userId)
+        } else {
+            selectedApiCreator = null
+            showCreatorProfile(demoCreator)
+        }
+    }
+
     private fun showCreatorProfile(creator: DemoCreator) {
-        showCreatorProfile(creator, null)
+        selectedApiCreator = cachedApiCreators.firstOrNull {
+            it.fullName.trim().equals(creator.name.trim(), ignoreCase = true)
+        }
+        showCreatorProfile(creator, selectedApiCreator?.userId)
     }
 
     private fun showCreatorProfile(creator: DemoCreator, apiUserId: Int?) {
         selectedApiProject = null
         selectedInterviewCreatorId = null
         selectedApiCreatorId = apiUserId
+        if (apiUserId == null) {
+            selectedApiCreator = null
+        } else if (selectedApiCreator?.userId != apiUserId) {
+            selectedApiCreator = cachedApiCreators.firstOrNull { it.userId == apiUserId }
+        }
         selectedDemoCreator = creator
         showScreen(R.layout.activity_creator_public_profile)
     }
@@ -2958,13 +3115,48 @@ class MainActivity : AppCompatActivity() {
     private fun updateProjectDetailFromSelection() {
         selectedApiProject?.let { project ->
             findViewById<TextView>(R.id.tvProjectTitle)?.text = repairMojibake(project.title)
-            findViewById<TextView>(R.id.tvAuthorName)?.text = "Creator #${project.creatorId}"
+            val cachedAuthor = cachedApiCreators.firstOrNull { it.userId == project.creatorId }
+            val authorTextView = findViewById<TextView>(R.id.tvAuthorName)
+            if (cachedAuthor != null) {
+                val authorLine = listOfNotNull(
+                    repairMojibake(cachedAuthor.fullName).takeIf { it.isNotBlank() },
+                    cachedAuthor.school?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                authorTextView?.text = "Tác giả: $authorLine"
+            } else {
+                authorTextView?.text = "Tác giả: Creator #${project.creatorId}"
+                lifecycleScope.launch {
+                    try {
+                        val response = DevSpotApiClient.service.getCreatorById(project.creatorId)
+                        if (response.isSuccessful) {
+                            val author = response.body() ?: return@launch
+                            cachedApiCreators = cachedApiCreators.filterNot { it.userId == author.userId } + author
+                            if (currentLayout == R.layout.activity_project_detail &&
+                                selectedApiProject?.projectId == project.projectId
+                            ) {
+                                val authorLine = listOfNotNull(
+                                    repairMojibake(author.fullName).takeIf { it.isNotBlank() },
+                                    author.school?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                findViewById<TextView>(R.id.tvAuthorName)?.text = "Tác giả: $authorLine"
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
             findViewById<TextView>(R.id.tvDescription)?.text =
                 listOfNotNull(project.tagline, project.description)
                     .joinToString("\n\n", transform = ::repairMojibake)
+                    .ifBlank { "Chưa có mô tả chi tiết cho dự án này." }
+            val techAndLinks = listOfNotNull(
+                cachedAuthor?.skills?.let(::repairMojibake)?.takeIf { it.isNotBlank() },
+                project.repositoryUrl?.let(::repairMojibake)?.takeIf { it.isNotBlank() },
+                project.demoUrl?.let(::repairMojibake)?.takeIf { it.isNotBlank() },
+                project.location?.let(::repairMojibake)?.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
             findViewById<TextView>(R.id.tvTechStack)?.text =
-                listOfNotNull(project.repositoryUrl, project.demoUrl)
-                    .joinToString("\n", transform = ::repairMojibake)
+                techAndLinks.ifBlank { "Chưa cập nhật công nghệ / liên kết." }
             findViewById<Button>(R.id.btnActionInvite)?.text =
                 if (recruiterMode) "⚡ GỬI LỜI MỜI PHỎNG VẤN TRỰC TIẾP" else "✦ ĐÁNH GIÁ DỰ ÁN"
             return
@@ -2986,6 +3178,90 @@ class MainActivity : AppCompatActivity() {
             "${selectedDemoCreator.headline} • ${selectedDemoCreator.school}"
         findViewById<TextView>(R.id.tvPublicCreatorBio)?.text = selectedDemoCreator.bio
         findViewById<TextView>(R.id.tvPublicCreatorSkills)?.text = selectedDemoCreator.skills
+
+        val githubUrl = selectedApiCreator?.githubUrl?.trim().orEmpty()
+        val portfolioUrl = selectedApiCreator?.portfolioUrl?.trim().orEmpty()
+        val linksContainer = findViewById<View>(R.id.layoutPublicCreatorLinks)
+        val githubButton = findViewById<Button>(R.id.btnPublicCreatorGithub)
+        val portfolioButton = findViewById<Button>(R.id.btnPublicCreatorPortfolio)
+        if (githubUrl.isNotEmpty() || portfolioUrl.isNotEmpty()) {
+            linksContainer?.visibility = View.VISIBLE
+            githubButton?.visibility = if (githubUrl.isNotEmpty()) View.VISIBLE else View.GONE
+            portfolioButton?.visibility = if (portfolioUrl.isNotEmpty()) View.VISIBLE else View.GONE
+        } else {
+            linksContainer?.visibility = View.GONE
+        }
+    }
+
+    private fun loadPublicCreatorProjects() {
+        val apiUserId = selectedApiCreatorId
+        val fallbackDemoProjects = demoProjects.filter { it.creatorId == selectedDemoCreator.id }
+        if (apiUserId == null) {
+            setRows(
+                R.id.rvPublicCreatorProjects,
+                fallbackDemoProjects.map { UiRow(it.title, it.techStack) }
+            ) { row ->
+                fallbackDemoProjects.firstOrNull { it.title == row.title }?.let {
+                    selectedApiProject = null
+                    selectedDemoProject = it
+                    showScreen(R.layout.activity_project_detail)
+                }
+            }
+            return
+        }
+
+        val cached = cachedApiProjects.filter { it.creatorId == apiUserId }
+        if (cached.isNotEmpty()) {
+            bindPublicCreatorApiProjects(cached)
+        } else if (fallbackDemoProjects.isNotEmpty()) {
+            setRows(
+                R.id.rvPublicCreatorProjects,
+                fallbackDemoProjects.map { UiRow(it.title, it.techStack) }
+            ) { row ->
+                fallbackDemoProjects.firstOrNull { it.title == row.title }?.let {
+                    selectedApiProject = null
+                    selectedDemoProject = it
+                    showScreen(R.layout.activity_project_detail)
+                }
+            }
+        }
+
+        lifecycleScope.launch {
+            try {
+                val response = DevSpotApiClient.service.getCreatorProjects(apiUserId)
+                if (!response.isSuccessful) return@launch
+                if (currentLayout != R.layout.activity_creator_public_profile || selectedApiCreatorId != apiUserId) {
+                    return@launch
+                }
+                val serverProjects = response.body().orEmpty().filter(::isCleanProject)
+                if (serverProjects.isNotEmpty()) {
+                    bindPublicCreatorApiProjects(serverProjects)
+                } else if (fallbackDemoProjects.isEmpty()) {
+                    setRows(
+                        R.id.rvPublicCreatorProjects,
+                        listOf(UiRow("Chưa có dự án công khai", "Creator chưa ghim dự án nào trên DevSpot."))
+                    ) {}
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun bindPublicCreatorApiProjects(projects: List<com.example.devspot.data.ProjectDto>) {
+        setRows(
+            R.id.rvPublicCreatorProjects,
+            projects.map { project ->
+                UiRow(
+                    repairMojibake(project.title),
+                    repairMojibake(project.tagline ?: project.description ?: project.location ?: "Dự án DevSpot")
+                )
+            }
+        ) { row ->
+            projects.firstOrNull { repairMojibake(it.title) == row.title }?.let { project ->
+                selectedApiProject = project
+                showScreen(R.layout.activity_project_detail)
+            }
+        }
     }
 
     private fun lastKnownLocation(maxAgeMs: Long? = null): android.location.Location? {

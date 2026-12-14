@@ -48,7 +48,11 @@ data class CreatorDto(
     val location: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val skills: String? = null
+    val skills: String? = null,
+    val bio: String? = null,
+    val major: String? = null,
+    val githubUrl: String? = null,
+    val portfolioUrl: String? = null
 )
 
 data class ProjectDto(
@@ -196,6 +200,9 @@ interface DevSpotApi {
 
     @GET("api/creators")
     suspend fun getCreators(): Response<List<CreatorDto>>
+
+    @GET("api/creators/{userId}")
+    suspend fun getCreatorById(@Path("userId") userId: Int): Response<CreatorDto>
 
     @GET("api/projects")
     suspend fun getAllProjects(): Response<List<ProjectDto>>

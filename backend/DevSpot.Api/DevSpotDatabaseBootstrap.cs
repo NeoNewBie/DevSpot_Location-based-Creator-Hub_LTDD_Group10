@@ -18,23 +18,159 @@ internal static class DevSpotDatabaseBootstrap
         var configured = configuration.GetConnectionString("DevSpot");
         var candidates = BuildCandidates(configured, environment.IsDevelopment());
 
-        foreach (var candidate in candidates)
+        var probeResult = FindFirstReachableCandidate(candidates);
+        if (probeResult is not null &&
+            EnsureDatabaseReady(probeResult, environment.ContentRootPath, logger, out var resolvedConnectionString))
         {
-            if (TryResolveAndEnsureDatabase(candidate, environment.ContentRootPath, logger, out var resolvedConnectionString))
-            {
-                configuration["ConnectionStrings:DevSpot"] = resolvedConnectionString;
-                var info = new SqlConnectionStringBuilder(resolvedConnectionString);
-                logger.LogInformation(
-                    "[DevSpot] Using SQL Server '{DataSource}', database '{Database}'.",
-                    info.DataSource,
-                    info.InitialCatalog);
-                return;
-            }
+            configuration["ConnectionStrings:DevSpot"] = resolvedConnectionString;
+            var info = new SqlConnectionStringBuilder(resolvedConnectionString);
+            logger.LogInformation(
+                "[DevSpot] Using SQL Server '{DataSource}', database '{Database}'.",
+                info.DataSource,
+                info.InitialCatalog);
+            return;
         }
 
         logger.LogWarning(
             "[DevSpot] Could not connect to any local SQL Server instance. " +
             "Ensure SQL Server is running or set ConnectionStrings:DevSpot in backend/DevSpot.Api/appsettings.Local.json.");
+    }
+
+    private sealed record ProbeResult(string TargetConnectionString, bool DatabaseExists);
+
+    private static ProbeResult? FindFirstReachableCandidate(List<string> candidates)
+    {
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        using var cts = new CancellationTokenSource();
+        var pending = candidates
+            .Select(candidate => Task.Run(() => ProbeCandidate(candidate, cts.Token), cts.Token))
+            .ToList();
+
+        while (pending.Count > 0)
+        {
+            var completed = Task.WhenAny(pending).GetAwaiter().GetResult();
+            pending.Remove(completed);
+
+            if (completed.Status == TaskStatus.RanToCompletion && completed.Result is not null)
+            {
+                cts.Cancel();
+                return completed.Result;
+            }
+        }
+
+        return null;
+    }
+
+    private static ProbeResult? ProbeCandidate(string connectionString, CancellationToken cancellationToken)
+    {
+        SqlConnectionStringBuilder targetBuilder;
+        try
+        {
+            targetBuilder = new SqlConnectionStringBuilder(connectionString);
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(targetBuilder.InitialCatalog))
+        {
+            targetBuilder.InitialCatalog = DefaultDatabaseName;
+        }
+
+        var probeTarget = new SqlConnectionStringBuilder(targetBuilder.ConnectionString)
+        {
+            ConnectTimeout = 3
+        };
+
+        try
+        {
+            using var connection = new SqlConnection(probeTarget.ConnectionString);
+            connection.OpenAsync(cancellationToken).GetAwaiter().GetResult();
+            return new ProbeResult(targetBuilder.ConnectionString, DatabaseExists: true);
+        }
+        catch (SqlException ex) when (ex.Number == 4060)
+        {
+            // Server is reachable, but the target database does not exist yet; verify master.
+        }
+        catch
+        {
+            return null;
+        }
+
+        var masterBuilder = new SqlConnectionStringBuilder(targetBuilder.ConnectionString)
+        {
+            InitialCatalog = "master",
+            ConnectTimeout = 3
+        };
+
+        try
+        {
+            using var masterConnection = new SqlConnection(masterBuilder.ConnectionString);
+            masterConnection.OpenAsync(cancellationToken).GetAwaiter().GetResult();
+            return new ProbeResult(targetBuilder.ConnectionString, DatabaseExists: false);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool EnsureDatabaseReady(
+        ProbeResult probe,
+        string contentRootPath,
+        ILogger logger,
+        out string resolvedConnectionString)
+    {
+        resolvedConnectionString = probe.TargetConnectionString;
+        var targetBuilder = new SqlConnectionStringBuilder(probe.TargetConnectionString);
+
+        if (probe.DatabaseExists)
+        {
+            try
+            {
+                using var connection = new SqlConnection(probe.TargetConnectionString);
+                connection.Open();
+
+                if (!HasUsersTable(connection))
+                {
+                    RunSchemaScriptIfFound(connection, contentRootPath, logger);
+                }
+
+                return true;
+            }
+            catch (SqlException)
+            {
+                return false;
+            }
+        }
+
+        var masterBuilder = new SqlConnectionStringBuilder(targetBuilder.ConnectionString)
+        {
+            InitialCatalog = "master",
+            ConnectTimeout = 5
+        };
+
+        try
+        {
+            using var masterConnection = new SqlConnection(masterBuilder.ConnectionString);
+            masterConnection.Open();
+
+            logger.LogInformation(
+                "[DevSpot] SQL Server '{DataSource}' is reachable. Initializing database '{Database}'...",
+                masterBuilder.DataSource,
+                targetBuilder.InitialCatalog);
+
+            return RunSchemaScriptIfFound(masterConnection, contentRootPath, logger);
+        }
+        catch (SqlException)
+        {
+            return false;
+        }
     }
 
     private static List<string> BuildCandidates(string? configured, bool includeFallbacks)
@@ -81,82 +217,6 @@ internal static class DevSpotDatabaseBootstrap
         }
 
         return candidates;
-    }
-
-    private static bool TryResolveAndEnsureDatabase(
-        string connectionString,
-        string contentRootPath,
-        ILogger logger,
-        out string resolvedConnectionString)
-    {
-        resolvedConnectionString = connectionString;
-
-        SqlConnectionStringBuilder targetBuilder;
-        try
-        {
-            targetBuilder = new SqlConnectionStringBuilder(connectionString);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(targetBuilder.InitialCatalog))
-        {
-            targetBuilder.InitialCatalog = DefaultDatabaseName;
-        }
-
-        var probeTarget = new SqlConnectionStringBuilder(targetBuilder.ConnectionString)
-        {
-            ConnectTimeout = 3
-        };
-
-        try
-        {
-            using var connection = new SqlConnection(probeTarget.ConnectionString);
-            connection.Open();
-
-            if (!HasUsersTable(connection))
-            {
-                RunSchemaScriptIfFound(connection, contentRootPath, logger);
-            }
-
-            resolvedConnectionString = targetBuilder.ConnectionString;
-            return true;
-        }
-        catch (SqlException)
-        {
-            // Database may not exist yet on this SQL Server instance; try connecting to master.
-        }
-
-        var masterBuilder = new SqlConnectionStringBuilder(targetBuilder.ConnectionString)
-        {
-            InitialCatalog = "master",
-            ConnectTimeout = 3
-        };
-
-        try
-        {
-            using var masterConnection = new SqlConnection(masterBuilder.ConnectionString);
-            masterConnection.Open();
-
-            logger.LogInformation(
-                "[DevSpot] SQL Server '{DataSource}' is reachable. Initializing database '{Database}'...",
-                masterBuilder.DataSource,
-                targetBuilder.InitialCatalog);
-
-            if (RunSchemaScriptIfFound(masterConnection, contentRootPath, logger))
-            {
-                resolvedConnectionString = targetBuilder.ConnectionString;
-                return true;
-            }
-        }
-        catch (SqlException)
-        {
-            return false;
-        }
-
-        return false;
     }
 
     private static bool HasUsersTable(SqlConnection connection)
