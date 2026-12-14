@@ -3144,21 +3144,363 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
-            val labels = sorted.map { item ->
-                val distText = item.distanceMeters?.let {
-                    String.format(Locale.US, " • %.1f km", it / 1000f)
-                } ?: ""
-                "${item.demoCreator.name}$distText\n${item.demoCreator.headline} • ${item.demoCreator.school}"
-            }.toTypedArray()
+            val density = resources.displayMetrics.density
+            fun dp(value: Int): Int = (value * density).toInt()
 
-            AlertDialog.Builder(this)
-                .setTitle("Ứng viên gần bạn (${sorted.size})")
-                .setItems(labels) { _, which ->
-                    val chosen = sorted[which]
-                    showCreatorProfile(chosen.demoCreator, chosen.apiUserId)
+            fun roundedDrawable(
+                fillHex: String,
+                radiusDp: Float,
+                strokeHex: String? = null,
+                strokeDp: Int = 1
+            ): GradientDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusDp * density
+                setColor(android.graphics.Color.parseColor(fillHex))
+                if (strokeHex != null) {
+                    setStroke(dp(strokeDp), android.graphics.Color.parseColor(strokeHex))
                 }
-                .setNegativeButton("Đóng", null)
-                .show()
+            }
+
+            fun initialsOf(name: String): String {
+                val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                return when {
+                    parts.isEmpty() -> "?"
+                    parts.size == 1 -> parts[0].take(2).uppercase(Locale.getDefault())
+                    else -> "${parts.first().first()}${parts.last().first()}".uppercase(Locale.getDefault())
+                }
+            }
+
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedDrawable("#0F0F14", 18f, "#2A2A35", 1)
+                setPadding(dp(16), dp(16), dp(16), dp(14))
+            }
+
+            // Header
+            val headerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val titleCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tvTitle = TextView(this).apply {
+                text = "ỨNG VIÊN GẦN BẠN"
+                setTextColor(android.graphics.Color.parseColor("#00FF66"))
+                textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val tvSubtitle = TextView(this).apply {
+                text = "${sorted.size} ứng viên • Sắp xếp từ gần đến xa"
+                setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+                textSize = 12f
+                setPadding(0, dp(2), 0, 0)
+            }
+            titleCol.addView(tvTitle)
+            titleCol.addView(tvSubtitle)
+
+            val btnCloseTop = TextView(this).apply {
+                text = "✕"
+                setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+                textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                background = roundedDrawable("#1A1A24", 16f, "#2A2A35", 1)
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+                isClickable = true
+                isFocusable = true
+            }
+            headerRow.addView(titleCol)
+            headerRow.addView(btnCloseTop)
+            root.addView(headerRow)
+
+            // Quick search box
+            val etSearch = EditText(this).apply {
+                hint = "Tìm theo tên, vai trò, trường..."
+                setHintTextColor(android.graphics.Color.parseColor("#6E6E80"))
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 13f
+                isSingleLine = true
+                background = roundedDrawable("#1A1A24", 10f, "#2A2A35", 1)
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(12)
+                }
+            }
+            root.addView(etSearch)
+
+            val dialog = AlertDialog.Builder(this)
+                .setView(root)
+                .create()
+
+            btnCloseTop.setOnClickListener { dialog.dismiss() }
+
+            val listContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            fun makeButton(
+                label: String,
+                fillHex: String,
+                textHex: String,
+                strokeHex: String? = null,
+                onClick: () -> Unit
+            ): TextView = TextView(this).apply {
+                text = label
+                setTextColor(android.graphics.Color.parseColor(textHex))
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                background = roundedDrawable(fillHex, 8f, strokeHex, 1)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+
+            fun renderCandidates(query: String) {
+                listContainer.removeAllViews()
+                val q = query.trim().lowercase(Locale.getDefault())
+                val filtered = if (q.isEmpty()) {
+                    sorted
+                } else {
+                    sorted.filter { item ->
+                        item.demoCreator.name.lowercase(Locale.getDefault()).contains(q) ||
+                            item.demoCreator.headline.lowercase(Locale.getDefault()).contains(q) ||
+                            item.demoCreator.school.lowercase(Locale.getDefault()).contains(q) ||
+                            item.demoCreator.skills.lowercase(Locale.getDefault()).contains(q)
+                    }
+                }
+
+                tvSubtitle.text = if (q.isEmpty()) {
+                    "${sorted.size} ứng viên • Sắp xếp từ gần đến xa"
+                } else {
+                    "Tìm thấy ${filtered.size}/${sorted.size} ứng viên"
+                }
+
+                if (filtered.isEmpty()) {
+                    listContainer.addView(TextView(this).apply {
+                        text = "Không tìm thấy ứng viên phù hợp."
+                        setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+                        textSize = 13f
+                        gravity = Gravity.CENTER
+                        background = roundedDrawable("#1A1A24", 12f, "#2A2A35", 1)
+                        setPadding(dp(16), dp(24), dp(16), dp(24))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    })
+                    return
+                }
+
+                filtered.forEach { item ->
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = roundedDrawable("#1A1A24", 12f, "#2A2A35", 1)
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            bottomMargin = dp(10)
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            dialog.dismiss()
+                            showCreatorProfile(item.demoCreator, item.apiUserId)
+                        }
+                    }
+
+                    // Top row: Avatar + Name/Headline + Distance badge
+                    val topRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+
+                    val avatarBadge = TextView(this).apply {
+                        text = initialsOf(item.demoCreator.name)
+                        setTextColor(android.graphics.Color.parseColor("#00FF66"))
+                        textSize = 13f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        gravity = Gravity.CENTER
+                        background = roundedDrawable("#113322", 19f, "#1F6644", 1)
+                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                            marginEnd = dp(10)
+                        }
+                    }
+
+                    val infoCol = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = dp(8)
+                        }
+                    }
+                    infoCol.addView(TextView(this).apply {
+                        text = item.demoCreator.name
+                        setTextColor(android.graphics.Color.WHITE)
+                        textSize = 14.5f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    infoCol.addView(TextView(this).apply {
+                        text = item.demoCreator.headline
+                        setTextColor(android.graphics.Color.parseColor("#C8C8D8"))
+                        textSize = 12f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(0, dp(2), 0, 0)
+                    })
+
+                    topRow.addView(avatarBadge)
+                    topRow.addView(infoCol)
+
+                    item.distanceMeters?.let { meters ->
+                        val distBadge = TextView(this).apply {
+                            text = String.format(Locale.US, "%.1f km", meters / 1000f)
+                            setTextColor(android.graphics.Color.parseColor("#FFD166"))
+                            textSize = 11f
+                            setTypeface(null, android.graphics.Typeface.BOLD)
+                            background = roundedDrawable("#242434", 8f)
+                            setPadding(dp(8), dp(4), dp(8), dp(4))
+                        }
+                        topRow.addView(distBadge)
+                    }
+                    card.addView(topRow)
+
+                    // School row
+                    if (item.demoCreator.school.isNotBlank()) {
+                        card.addView(TextView(this).apply {
+                            text = "🎓 ${item.demoCreator.school}"
+                            setTextColor(android.graphics.Color.parseColor("#8E8EA0"))
+                            textSize = 11.5f
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(8), 0, dp(10))
+                        })
+                    }
+
+                    // Action buttons
+                    val actionRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    val btnViewCv = makeButton(
+                        label = "Xem CV",
+                        fillHex = "#00FF66",
+                        textHex = "#0B0B10"
+                    ) {
+                        dialog.dismiss()
+                        showCreatorProfile(item.demoCreator, item.apiUserId)
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = dp(8)
+                        }
+                    }
+                    val btnInvite = makeButton(
+                        label = "⚡ Mời PV",
+                        fillHex = "#242434",
+                        textHex = "#00F3FF",
+                        strokeHex = "#1D5E75"
+                    ) {
+                        dialog.dismiss()
+                        selectedApiCreatorId = item.apiUserId
+                        selectedApiCreator = item.apiUserId?.let { id ->
+                            cachedApiCreators.firstOrNull { it.userId == id }
+                        }
+                        selectedDemoCreator = item.demoCreator
+                        showInterviewInvite(item.demoCreator)
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    actionRow.addView(btnViewCv)
+                    actionRow.addView(btnInvite)
+                    card.addView(actionRow)
+
+                    listContainer.addView(card)
+                }
+            }
+
+            etSearch.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    renderCandidates(s?.toString().orEmpty())
+                }
+            })
+
+            val maxScrollHeight = (resources.displayMetrics.heightPixels * 0.56f).toInt()
+            val scrollView = android.widget.ScrollView(this).apply {
+                isVerticalScrollBarEnabled = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                addView(listContainer)
+            }
+            val scrollContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    if (sorted.size > 3) maxScrollHeight else ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(12)
+                }
+                addView(scrollView)
+            }
+            root.addView(scrollContainer)
+            renderCandidates("")
+
+            // Footer close button
+            val btnCloseBottom = makeButton(
+                label = "Đóng",
+                fillHex = "#1A1A24",
+                textHex = "#A0A0B0",
+                strokeHex = "#2A2A35"
+            ) {
+                dialog.dismiss()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(10)
+                }
+            }
+            root.addView(btnCloseBottom)
+
+            dialog.show()
+            dialog.window?.apply {
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                setLayout(
+                    (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
         }
 
         if (cachedApiCreators.isNotEmpty()) {
