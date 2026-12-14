@@ -1,11 +1,14 @@
 package com.example.devspot.data
 
+import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -37,7 +40,9 @@ data class LoginResponse(
     val userId: Int,
     val email: String,
     val fullName: String,
-    val role: String
+    val role: String,
+    val token: String? = null,
+    val companyName: String? = null
 )
 
 data class CreatorDto(
@@ -48,7 +53,11 @@ data class CreatorDto(
     val location: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val skills: String? = null
+    val skills: String? = null,
+    val bio: String? = null,
+    val major: String? = null,
+    val githubUrl: String? = null,
+    val portfolioUrl: String? = null
 )
 
 data class ProjectDto(
@@ -63,10 +72,13 @@ data class ProjectDto(
     val location: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationPrivacy: String = "Area",
-    val status: String = "Published",
+    val locationPrivacy: String? = "Area",
+    val status: String? = "Published",
     val createdAt: String? = null
-)
+) {
+    val safeLocationPrivacy: String get() = locationPrivacy ?: "Area"
+    val safeStatus: String get() = status ?: "Published"
+}
 
 data class CreateProjectRequest(
     val creatorId: Int,
@@ -124,12 +136,14 @@ data class InterviewDto(
     val location: String? = null,
     val salaryOffer: String? = null,
     val note: String? = null,
-    val status: String = "Pending",
+    val status: String? = "Pending",
     val createdAt: String? = null,
     val recruiterName: String? = null,
     val creatorName: String? = null,
     val projectTitle: String? = null
-)
+) {
+    val safeStatus: String get() = status ?: "Pending"
+}
 
 data class CreateInterviewRequest(
     val recruiterId: Int,
@@ -142,7 +156,9 @@ data class CreateInterviewRequest(
 )
 
 data class UpdateInterviewStatusRequest(
-    val status: String
+    val status: String,
+    val proposedScheduledAt: String? = null,
+    val note: String? = null
 )
 
 data class ProjectCommentDto(
@@ -181,7 +197,15 @@ data class CreateProjectReviewRequest(
     val comment: String
 )
 
+data class UploadImageResponse(
+    val url: String,
+    val fileName: String? = null
+)
+
 interface DevSpotApi {
+    @Multipart
+    @POST("api/uploads/project-image")
+    suspend fun uploadProjectImage(@Part file: MultipartBody.Part): Response<UploadImageResponse>
     @POST("api/auth/login")
     suspend fun login(@Body request: LoginRequest): Response<LoginResponse>
 
@@ -196,6 +220,9 @@ interface DevSpotApi {
 
     @GET("api/creators")
     suspend fun getCreators(): Response<List<CreatorDto>>
+
+    @GET("api/creators/{userId}")
+    suspend fun getCreatorById(@Path("userId") userId: Int): Response<CreatorDto>
 
     @GET("api/projects")
     suspend fun getAllProjects(): Response<List<ProjectDto>>
