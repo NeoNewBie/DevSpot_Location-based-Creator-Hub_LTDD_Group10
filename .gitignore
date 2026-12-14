@@ -15,3 +15,5 @@
 local.properties
 /backend/DevSpot.Api/bin/
 /backend/DevSpot.Api/obj/
+/backend/DevSpot.Api/appsettings.Local.json
+/backend/DevSpot.Api/uploads/

@@ -152,7 +152,7 @@
                         android:id="@+id/tvPinnedCount"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="08"
+                        android:text="00"
                         android:textColor="#00FF66"
                         android:textSize="22sp"
                         android:textStyle="bold" />
@@ -264,10 +264,11 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvPinnedProjectsHeader"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="📌 DỰ ÁN ĐÃ GHIM (8)"
+                    android:text="📌 DỰ ÁN ĐÃ GHIM (0)"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:textStyle="bold" />

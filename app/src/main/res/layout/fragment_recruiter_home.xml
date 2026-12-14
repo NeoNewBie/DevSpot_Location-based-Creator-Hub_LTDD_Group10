@@ -63,16 +63,39 @@
                 android:src="@android:drawable/ic_dialog_email"
                 android:tint="#00FF66" />
 
-            <ImageView
+            <FrameLayout
                 android:id="@+id/btnHomeNotifications"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="6dp"
-                android:background="#1A1A24"
+                android:clickable="true"
                 android:contentDescription="Thông báo"
-                android:padding="7dp"
-                android:src="@android:drawable/ic_popup_reminder"
-                android:tint="#00F3FF" />
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center"
+                    android:background="#1A1A24"
+                    android:padding="7dp"
+                    android:src="@android:drawable/ic_popup_reminder"
+                    android:tint="#00F3FF" />
+
+                <TextView
+                    android:id="@+id/tvNotificationBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="16dp"
+                    android:layout_gravity="top|end"
+                    android:background="#FF3B30"
+                    android:gravity="center"
+                    android:minWidth="16dp"
+                    android:paddingHorizontal="4dp"
+                    android:text="0"
+                    android:textColor="#FFFFFF"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/btnHomeSettings"
@@ -136,10 +159,129 @@
         app:layout_constraintTop_toBottomOf="@id/tvLocationStatus" />
 
     <TextView
+        android:id="@+id/tvMapPinLegend"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="#CC1A1A24"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:text="🟣 Của bạn • 🔵 Cộng đồng • 🟢 Vị trí"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvMapDemoBadge" />
+
+    <!-- BẢN ĐỒ THU NHỎ TOÀN CẢNH GÓC TRÊN PHẢI -->
+    <FrameLayout
+        android:id="@+id/cardMiniMap"
+        android:layout_width="116dp"
+        android:layout_height="116dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:background="#E600F3FF"
+        android:clickable="true"
+        android:contentDescription="Bản đồ thu nhỏ toàn cảnh"
+        android:elevation="6dp"
+        android:focusable="true"
+        android:padding="2dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tvMapPinLegend">
+
+        <org.osmdroid.views.MapView
+            android:id="@+id/miniMapView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:background="#CC0F0F15"
+            android:paddingHorizontal="5dp"
+            android:paddingVertical="2dp"
+            android:text="Toàn cảnh"
+            android:textColor="#00F3FF"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+
+    <!-- CỤM NÚT PHÓNG TO / THU NHỎ BẢN ĐỒ -->
+    <LinearLayout
+        android:id="@+id/layoutMapZoomControls"
+        android:layout_width="48dp"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="10dp"
+        android:background="#E61A1A24"
+        android:elevation="6dp"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toTopOf="@id/btnMyLocation"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <TextView
+            android:id="@+id/btnZoomIn"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:clickable="true"
+            android:contentDescription="Phóng to bản đồ"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#00F3FF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#2A2A35" />
+
+        <TextView
+            android:id="@+id/btnZoomOut"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:clickable="true"
+            android:contentDescription="Thu nhỏ bản đồ"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="#00F3FF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- NÚT ĐỊNH VỊ VỊ TRÍ HIỆN TẠI (Google Maps Style My Location Button) -->
+    <LinearLayout
+        android:id="@+id/btnMyLocation"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="12dp"
+        android:background="#E61A1A24"
+        android:clickable="true"
+        android:contentDescription="Định vị vị trí hiện tại"
+        android:elevation="6dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toTopOf="@id/bottomControlPanel"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:contentDescription="Icon Định vị"
+            android:src="@android:drawable/ic_menu_mylocation"
+            android:tint="#00FF66" />
+    </LinearLayout>
+
+    <TextView
         android:id="@+id/tvMapAttribution"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
+        android:layout_marginStart="8dp"
         android:layout_marginBottom="8dp"
         android:background="#CC1A1A24"
         android:paddingHorizontal="8dp"
@@ -148,7 +290,7 @@
         android:textColor="#FFFFFF"
         android:textSize="10sp"
         app:layout_constraintBottom_toTopOf="@id/bottomControlPanel"
-        app:layout_constraintEnd_toEndOf="parent" />
+        app:layout_constraintStart_toStartOf="parent" />
 
     <!-- 3. KHUNG ĐIỀU KHIỂN BÊN DƯỚI (Bottom Dashboard Panel) -->
     <LinearLayout
@@ -201,6 +343,7 @@
             </LinearLayout>
 
             <TextView
+                android:id="@+id/tvRadarRadiusBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Bán kính 5km"

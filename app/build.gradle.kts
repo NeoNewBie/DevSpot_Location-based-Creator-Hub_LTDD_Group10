@@ -1,3 +1,6 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -10,16 +13,34 @@ android {
 
     defaultConfig {
         applicationId = "com.example.devspot"
-        minSdk = 37
+        // Keep the app installable on commonly used Android versions.
+        minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
-            .orElse("http://127.0.0.1:5080/")
+        val localPropertiesText = providers
+            .fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+            .asText
+            .orElse("")
             .get()
-            .let { url -> if (url.endsWith("/")) url else "$url/" }
+        val localProps = Properties().apply {
+            if (localPropertiesText.isNotEmpty()) {
+                load(StringReader(localPropertiesText))
+            }
+        }
+        val apiBaseUrl = providers.gradleProperty("devspotApiBaseUrl")
+            .orElse(localProps.getProperty("devspotApiBaseUrl") ?: "")
+            .get()
+            .trim()
+            .let { url ->
+                when {
+                    url.isEmpty() -> ""
+                    url.endsWith("/") -> url
+                    else -> "$url/"
+                }
+            }
         buildConfigField(
             "String",
             "API_BASE_URL",
@@ -72,4 +93,33 @@ dependencies {
     // 4. ViewModel & LiveData (Chuẩn MVVM của Google)
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2")
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.6.2")
+}
+
+val devEnvScriptPath = rootProject.file("scripts/prepare-dev-env.ps1").absolutePath
+val devEnvRootPath = rootProject.projectDir.absolutePath
+val shouldRunDevEnv = providers.gradleProperty("devspotAutoStart")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(true)
+    .get() &&
+    System.getProperty("os.name").lowercase().contains("windows") &&
+    rootProject.file("scripts/prepare-dev-env.ps1").exists()
+
+val prepareDevEnv = tasks.register<Exec>("prepareDevEnv") {
+    enabled = shouldRunDevEnv
+    outputs.upToDateWhen { false }
+    isIgnoreExitValue = true
+    commandLine(
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        devEnvScriptPath,
+        "-ProjectRoot",
+        devEnvRootPath
+    )
+}
+
+tasks.matching { it.name == "preDebugBuild" }.configureEach {
+    dependsOn(prepareDevEnv)
 }

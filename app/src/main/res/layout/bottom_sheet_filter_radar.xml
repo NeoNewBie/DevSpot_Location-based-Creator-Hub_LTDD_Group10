@@ -11,28 +11,69 @@
         android:layout_height="wrap_content"
         android:text="🔍 BỘ LỌC RADAR TÌM TÀI NĂNG"
         android:textColor="#00F3FF"
-        android:textSize="16sp"
+        android:textSize="18sp"
         android:textStyle="bold" />
 
-    <!-- Chọn Bán kính quét (Radius Slider) -->
-    <TextView
-        android:id="@+id/tvRadiusValue"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="Bán kính quét: 5 km"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp" />
-
-    <SeekBar
-        android:id="@+id/sbRadius"
+    <!-- Card hiển thị giá trị Bán kính rõ ràng -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:max="20"
-        android:progress="5"
-        android:progressTint="#00FF66"
-        android:thumbTint="#00FF66" />
+        android:layout_marginTop="16dp"
+        android:background="#2A2A35"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/tvRadiusValue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🎯 BÁN KÍNH RADAR: 5 KM"
+            android:textColor="#00FF66"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvRadiusCoverageInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Phạm vi: Các trường đại học lân cận Đà Nẵng"
+            android:textColor="#A0A0B0"
+            android:textSize="12sp" />
+
+        <!-- Thanh trượt SeekBar Bán kính -->
+        <SeekBar
+            android:id="@+id/sbRadius"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="12dp"
+            android:max="20"
+            android:progress="5"
+            android:progressTint="#00FF66"
+            android:thumbTint="#00FF66" />
+
+        <!-- Nhãn mốc nhỏ 1km và 20km -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="1 km (Gần nhất)"
+                android:textColor="#A0A0B0"
+                android:textSize="11sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="20 km (Toàn thành phố)"
+                android:textColor="#A0A0B0"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
 
     <!-- Chọn Chuyên môn / Tech Stack -->
     <TextView
