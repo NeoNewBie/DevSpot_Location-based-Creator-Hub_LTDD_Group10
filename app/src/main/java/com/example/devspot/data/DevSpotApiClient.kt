@@ -33,6 +33,28 @@ object DevSpotApiClient {
         }
     }
 
+    fun resolveMediaUrl(rawUrl: String?): String? {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("content://", ignoreCase = true) ||
+            trimmed.startsWith("file://", ignoreCase = true)
+        ) {
+            return if (useEmulatorHostFallback && trimmed.startsWith("http://127.0.0.1:", ignoreCase = true)) {
+                trimmed.replaceFirst("http://127.0.0.1:", "http://$EMULATOR_HOST_FALLBACK:", ignoreCase = true)
+            } else {
+                trimmed
+            }
+        }
+        val activeBase = if (useEmulatorHostFallback && resolvedBaseUrl.startsWith("http://127.0.0.1:", ignoreCase = true)) {
+            resolvedBaseUrl.replaceFirst("http://127.0.0.1:", "http://$EMULATOR_HOST_FALLBACK:", ignoreCase = true)
+        } else {
+            resolvedBaseUrl
+        }
+        return activeBase.trimEnd('/') + "/" + trimmed.trimStart('/')
+    }
+
     private val okHttpClient: OkHttpClient by lazy {
         val hasExplicitConfig = BuildConfig.API_BASE_URL.trim().isNotEmpty()
         val runningOnEmulator = !hasExplicitConfig && isRunningOnEmulator()

@@ -8,11 +8,13 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.CancellationSignal
 import android.os.Bundle
 import android.os.Build
@@ -46,6 +48,7 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.devspot.BuildConfig
 import com.example.devspot.R
@@ -63,10 +66,16 @@ import com.example.devspot.data.ResetPasswordRequest
 import com.example.devspot.data.SendMessageRequest
 import com.example.devspot.data.UpdateInterviewStatusRequest
 import com.example.devspot.data.UpdateProjectRequest
+import com.bumptech.glide.Glide
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.config.Configuration
@@ -263,16 +272,121 @@ class MainActivity : AppCompatActivity() {
     private var locationPermissionRequested = false
     private var activityResumed = false
     private var selectedScreenshotUri: Uri? = null
+    private var pendingScreenshotCallback: ((Uri) -> Unit)? = null
 
     private val screenshotPicker =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            selectedScreenshotUri = uri
-            val label = findViewById<TextView>(R.id.tvScreenshotSelection)
-            label?.text = when {
-                uri == null -> "Chạm để chọn ảnh screenshot dự án"
-                else -> "Đã chọn ảnh screenshot"
+            val callback = pendingScreenshotCallback
+            pendingScreenshotCallback = null
+            if (uri == null) return@registerForActivityResult
+            if (callback != null) {
+                callback(uri)
+            } else {
+                selectedScreenshotUri = uri
+                updateDropPinScreenshotPreview()
             }
         }
+
+    private fun getDisplayNameForUri(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)?.trim()
+                        if (!name.isNullOrEmpty()) return name
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "project_image.jpg"
+    }
+
+    private fun updateDropPinScreenshotPreview() {
+        if (currentLayout != R.layout.fragment_drop_project_pin) return
+        val uri = selectedScreenshotUri
+        val selectBox = findViewById<View>(R.id.btnSelectScreenshot)
+        val previewBox = findViewById<View>(R.id.layoutScreenshotPreview)
+        val previewImg = findViewById<ImageView>(R.id.ivScreenshotPreview)
+        val fileNameTv = findViewById<TextView>(R.id.tvScreenshotFileName)
+        val selectLabel = findViewById<TextView>(R.id.tvScreenshotSelection)
+
+        if (uri == null) {
+            selectBox?.visibility = View.VISIBLE
+            previewBox?.visibility = View.GONE
+            selectLabel?.text = "Chạm để chọn ảnh screenshot dự án"
+        } else {
+            val fileName = getDisplayNameForUri(uri)
+            selectBox?.visibility = View.GONE
+            previewBox?.visibility = View.VISIBLE
+            fileNameTv?.text = "✓ Đã chọn: $fileName"
+            previewImg?.let { img ->
+                img.imageTintList = null
+                Glide.with(this)
+                    .load(uri)
+                    .centerCrop()
+                    .into(img)
+            }
+        }
+    }
+
+    private suspend fun uploadProjectImageUri(uri: Uri): Result<String> {
+        return try {
+            val prepared = withContext(Dispatchers.IO) {
+                val fileName = getDisplayNameForUri(uri)
+                val mimeType = contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: return@withContext null
+                Triple(fileName, mimeType, bytes)
+            } ?: return Result.failure(IllegalStateException("Không thể đọc tệp ảnh đã chọn."))
+
+            val (fileName, mimeType, bytes) = prepared
+            if (bytes.isEmpty()) {
+                return Result.failure(IllegalStateException("Tệp ảnh rỗng."))
+            }
+            if (bytes.size > 10 * 1024 * 1024) {
+                return Result.failure(IllegalStateException("Ảnh vượt quá giới hạn 10MB."))
+            }
+
+            val requestBody = bytes.toRequestBody(mimeType.toMediaTypeOrNull())
+            val part = MultipartBody.Part.createFormData("file", fileName, requestBody)
+            val response = DevSpotApiClient.service.uploadProjectImage(part)
+            if (response.isSuccessful) {
+                val uploadedUrl = response.body()?.url?.trim()
+                if (!uploadedUrl.isNullOrEmpty()) {
+                    Result.success(uploadedUrl)
+                } else {
+                    Result.failure(IllegalStateException("Máy chủ không trả về đường dẫn ảnh."))
+                }
+            } else {
+                Result.failure(IllegalStateException("Tải ảnh thất bại (HTTP ${response.code()})."))
+            }
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Không thể tải ảnh lên máy chủ: ${e.message ?: "lỗi mạng"}"))
+        }
+    }
+
+    private fun loadProjectCoverImage(imageView: ImageView?, rawUrl: String?) {
+        imageView ?: return
+        val resolved = DevSpotApiClient.resolveMediaUrl(rawUrl)
+        if (resolved == null) {
+            Glide.with(this).clear(imageView)
+            imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            imageView.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#2A2A35"))
+            imageView.setImageResource(android.R.drawable.ic_menu_gallery)
+            return
+        }
+        imageView.imageTintList = null
+        imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+        val request = Glide.with(this).load(resolved).centerCrop()
+        if (resolved.startsWith("http://127.0.0.1:", ignoreCase = true)) {
+            val fallbackUrl = resolved.replaceFirst("http://127.0.0.1:", "http://10.0.2.2:", ignoreCase = true)
+            request.error(Glide.with(this).load(fallbackUrl).centerCrop()).into(imageView)
+        } else {
+            request.into(imageView)
+        }
+    }
 
     private val locationPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -970,12 +1084,22 @@ class MainActivity : AppCompatActivity() {
 
             R.layout.fragment_drop_project_pin -> {
                 selectedScreenshotUri = null
+                updateDropPinScreenshotPreview()
                 setupProjectLocationPicker()
                 bind(R.id.btnUseCurrentLocationForProject) {
                     useCurrentLocationForProjectPin()
                 }
                 bind(R.id.btnSelectScreenshot) {
+                    pendingScreenshotCallback = null
                     screenshotPicker.launch("image/*")
+                }
+                bind(R.id.btnChangeScreenshot) {
+                    pendingScreenshotCallback = null
+                    screenshotPicker.launch("image/*")
+                }
+                bind(R.id.btnRemoveScreenshot) {
+                    selectedScreenshotUri = null
+                    updateDropPinScreenshotPreview()
                 }
                 bind(R.id.btnSubmitPin) {
                     val projectName = findViewById<EditText>(R.id.etProjectName)
@@ -1000,10 +1124,29 @@ class MainActivity : AppCompatActivity() {
                         }
                         else -> {
                             submit.isEnabled = false
-                            submit.text = "ĐANG LƯU DỰ ÁN..."
-                            val screenshotUrl = selectedScreenshotUri?.toString()?.take(500)
+                            val pendingUri = selectedScreenshotUri
+                            submit.text = if (pendingUri != null) "ĐANG TẢI ẢNH LÊN..." else "ĐANG LƯU DỰ ÁN..."
                             lifecycleScope.launch {
                                 try {
+                                    val uploadedCoverUrl = if (pendingUri != null) {
+                                        val uploadResult = uploadProjectImageUri(pendingUri)
+                                        if (uploadResult.isFailure) {
+                                            if (!isFinishing && !isDestroyed) {
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    uploadResult.exceptionOrNull()?.message ?: "Không thể tải ảnh lên.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                            return@launch
+                                        }
+                                        uploadResult.getOrNull()
+                                    } else {
+                                        null
+                                    }
+                                    if (!isFinishing && !isDestroyed && currentLayout == R.layout.fragment_drop_project_pin) {
+                                        submit.text = "ĐANG LƯU DỰ ÁN..."
+                                    }
                                     val response = DevSpotApiClient.service.createProject(
                                         CreateProjectRequest(
                                             creatorId = creatorId,
@@ -1012,7 +1155,7 @@ class MainActivity : AppCompatActivity() {
                                             description = techStack.text.toString().trim().ifEmpty { null },
                                             repositoryUrl = github.text.toString().trim().ifEmpty { null },
                                             demoUrl = demo.text.toString().trim().ifEmpty { null },
-                                            coverImageUrl = screenshotUrl,
+                                            coverImageUrl = uploadedCoverUrl,
                                             location = String.format(Locale.US, "%.6f, %.6f", latitude, longitude),
                                             latitude = latitude,
                                             longitude = longitude,
@@ -1940,7 +2083,12 @@ class MainActivity : AppCompatActivity() {
         rows: List<UiRow>,
         onClick: (UiRow) -> Unit = {}
     ) {
-        findViewById<RecyclerView>(recyclerId)?.adapter = UiRowsAdapter(this, rows, onClick)
+        findViewById<RecyclerView>(recyclerId)?.apply {
+            if (layoutManager == null) {
+                layoutManager = LinearLayoutManager(this@MainActivity)
+            }
+            adapter = UiRowsAdapter(this@MainActivity, rows, onClick)
+        }
     }
 
     private fun setupProjectLocationPicker() {
@@ -4064,6 +4212,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateProjectDetailFromSelection() {
         selectedApiProject?.let { project ->
+            loadProjectCoverImage(findViewById(R.id.ivProjectImage), project.coverImageUrl)
             findViewById<TextView>(R.id.tvProjectTitle)?.text = repairMojibake(project.title)
             val cachedAuthor = cachedApiCreators.firstOrNull { it.userId == project.creatorId }
             val authorTextView = findViewById<TextView>(R.id.tvAuthorName)
@@ -4121,6 +4270,7 @@ class MainActivity : AppCompatActivity() {
         }
         val creator = findDemoCreator(selectedDemoProject.creatorId) ?: return
         selectedDemoCreator = creator
+        loadProjectCoverImage(findViewById(R.id.ivProjectImage), null)
         findViewById<TextView>(R.id.tvProjectTitle)?.text = selectedDemoProject.title
         findViewById<TextView>(R.id.tvAuthorName)?.text =
             "Tác giả: ${creator.name} • ${creator.school}"
@@ -4182,13 +4332,26 @@ class MainActivity : AppCompatActivity() {
                     showScreen(R.layout.activity_project_detail)
                 }
             }
+        } else {
+            setRows(
+                R.id.rvPublicCreatorProjects,
+                listOf(UiRow("Đang tải dự án...", "Vui lòng chờ trong giây lát."))
+            ) {}
         }
 
         lifecycleScope.launch {
             try {
                 val response = DevSpotApiClient.service.getCreatorProjects(apiUserId)
-                if (!response.isSuccessful) return@launch
                 if (currentLayout != R.layout.activity_creator_public_profile || selectedApiCreatorId != apiUserId) {
+                    return@launch
+                }
+                if (!response.isSuccessful) {
+                    if (cached.isEmpty() && fallbackDemoProjects.isEmpty()) {
+                        setRows(
+                            R.id.rvPublicCreatorProjects,
+                            listOf(UiRow("Không tải được dự án", "Máy chủ trả về HTTP ${response.code()}."))
+                        ) {}
+                    }
                     return@launch
                 }
                 val serverProjects = response.body().orEmpty().filter(::isCleanProject)
@@ -4201,6 +4364,16 @@ class MainActivity : AppCompatActivity() {
                     ) {}
                 }
             } catch (_: Exception) {
+                if (currentLayout == R.layout.activity_creator_public_profile &&
+                    selectedApiCreatorId == apiUserId &&
+                    cached.isEmpty() &&
+                    fallbackDemoProjects.isEmpty()
+                ) {
+                    setRows(
+                        R.id.rvPublicCreatorProjects,
+                        listOf(UiRow("Không thể kết nối máy chủ", "Kiểm tra lại API rồi mở lại hồ sơ."))
+                    ) {}
+                }
             }
         }
     }
@@ -6296,106 +6469,392 @@ class MainActivity : AppCompatActivity() {
     private fun showEditProjectDialog(project: com.example.devspot.data.ProjectDto) {
         val creatorId = currentUserId ?: return
         val density = resources.displayMetrics.density
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((20 * density).toInt(), (10 * density).toInt(), (20 * density).toInt(), 0)
-        }
-        val titleInput = EditText(this).apply {
-            hint = "Tên dự án"
-            setText(repairMojibake(project.title))
-        }
-        val taglineInput = EditText(this).apply {
-            hint = "Mô tả ngắn"
-            setText(project.tagline?.let(::repairMojibake).orEmpty())
-        }
-        val descInput = EditText(this).apply {
-            hint = "Công nghệ / mô tả chi tiết"
-            setText(project.description?.let(::repairMojibake).orEmpty())
-        }
-        val repoInput = EditText(this).apply {
-            hint = "GitHub Repo URL"
-            setText(project.repositoryUrl.orEmpty())
-        }
-        val demoInput = EditText(this).apply {
-            hint = "Live Demo URL"
-            setText(project.demoUrl.orEmpty())
-        }
-        container.addView(titleInput)
-        container.addView(taglineInput)
-        container.addView(descInput)
-        container.addView(repoInput)
-        container.addView(demoInput)
-
-        AlertDialog.Builder(this)
-            .setTitle("Chỉnh sửa dự án")
-            .setView(container)
-            .setPositiveButton("Lưu thay đổi") { _, _ ->
-                val newTitle = titleInput.text.toString().trim()
-                val newTagline = taglineInput.text.toString().trim().ifEmpty { null }
-                val newDesc = descInput.text.toString().trim().ifEmpty { null }
-                val newRepo = repoInput.text.toString().trim().ifEmpty { null }
-                val newDemo = demoInput.text.toString().trim().ifEmpty { null }
-                if (newTitle.isBlank()) {
-                    Toast.makeText(this, "Tên dự án không được để trống.", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+        fun dp(value: Int): Int = (value * density).toInt()
+        fun roundedDrawable(fillHex: String, radiusDp: Float, strokeHex: String? = null, strokeDp: Int = 1): GradientDrawable =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusDp * density
+                setColor(android.graphics.Color.parseColor(fillHex))
+                if (strokeHex != null) {
+                    setStroke(dp(strokeDp), android.graphics.Color.parseColor(strokeHex))
                 }
-                lifecycleScope.launch {
-                    try {
-                        val response = DevSpotApiClient.service.updateProject(
-                            project.projectId,
-                            UpdateProjectRequest(
-                                creatorId = creatorId,
-                                title = newTitle,
-                                tagline = newTagline,
-                                description = newDesc,
-                                repositoryUrl = newRepo,
-                                demoUrl = newDemo,
-                                coverImageUrl = project.coverImageUrl,
-                                location = project.location,
-                                latitude = project.latitude,
-                                longitude = project.longitude,
-                                locationPrivacy = project.locationPrivacy,
-                                status = project.status
-                            )
+            }
+
+        var pickedNewImageUri: Uri? = null
+        var removeCurrentImage = false
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedDrawable("#0F0F14", 18f, "#2A2A35", 1)
+            setPadding(dp(16), dp(16), dp(16), dp(14))
+        }
+
+        // Header
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val tvHeader = TextView(this).apply {
+            text = "CHỈNH SỬA DỰ ÁN"
+            setTextColor(android.graphics.Color.parseColor("#00FF66"))
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnCloseTop = TextView(this).apply {
+            text = "✕"
+            setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedDrawable("#1A1A24", 16f, "#2A2A35", 1)
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            isClickable = true
+            isFocusable = true
+        }
+        headerRow.addView(tvHeader)
+        headerRow.addView(btnCloseTop)
+        root.addView(headerRow)
+
+        val formContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        fun makeFieldLabel(text: String) = TextView(this).apply {
+            this.text = text
+            setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+            textSize = 11f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(10), 0, dp(4))
+        }
+
+        fun makeDarkInput(hintText: String, initialValue: String, multiLine: Boolean = false) = EditText(this).apply {
+            hint = hintText
+            setText(initialValue)
+            setTextColor(android.graphics.Color.WHITE)
+            setHintTextColor(android.graphics.Color.parseColor("#6E6E80"))
+            textSize = 13f
+            background = roundedDrawable("#1A1A24", 10f, "#2A2A35", 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            if (multiLine) {
+                minLines = 2
+                gravity = Gravity.TOP or Gravity.START
+            } else {
+                isSingleLine = true
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        // Image section
+        formContainer.addView(makeFieldLabel("// ẢNH DỰ ÁN"))
+        val imageBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedDrawable("#1A1A24", 12f, "#2A2A35", 1)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val ivEditPreview = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(150)
+            )
+            setBackgroundColor(android.graphics.Color.parseColor("#0F0F15"))
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        val tvImageStatus = TextView(this).apply {
+            textSize = 11.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val imgActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val btnPickEditImage = TextView(this).apply {
+            text = "📷 Chọn / Đổi ảnh"
+            setTextColor(android.graphics.Color.parseColor("#00F3FF"))
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedDrawable("#242434", 8f, "#1D5E75", 1)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val btnRemoveEditImage = TextView(this).apply {
+            text = "Xóa ảnh"
+            setTextColor(android.graphics.Color.parseColor("#FF6B6B"))
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedDrawable("#3A1F26", 8f, "#6E2B35", 1)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        imgActionRow.addView(btnPickEditImage)
+        imgActionRow.addView(btnRemoveEditImage)
+        imageBox.addView(ivEditPreview)
+        imageBox.addView(tvImageStatus)
+        imageBox.addView(imgActionRow)
+        formContainer.addView(imageBox)
+
+        fun refreshEditImagePreview() {
+            when {
+                pickedNewImageUri != null -> {
+                    val uri = pickedNewImageUri!!
+                    ivEditPreview.imageTintList = null
+                    ivEditPreview.scaleType = ImageView.ScaleType.CENTER_CROP
+                    Glide.with(this).load(uri).centerCrop().into(ivEditPreview)
+                    tvImageStatus.text = "✓ Đã chọn ảnh mới: ${getDisplayNameForUri(uri)}"
+                    tvImageStatus.setTextColor(android.graphics.Color.parseColor("#00FF66"))
+                    btnRemoveEditImage.visibility = View.VISIBLE
+                }
+                !removeCurrentImage && !project.coverImageUrl.isNullOrBlank() -> {
+                    loadProjectCoverImage(ivEditPreview, project.coverImageUrl)
+                    val existingName = project.coverImageUrl.substringAfterLast('/')
+                    tvImageStatus.text = "Ảnh hiện tại: $existingName"
+                    tvImageStatus.setTextColor(android.graphics.Color.parseColor("#C8C8D8"))
+                    btnRemoveEditImage.visibility = View.VISIBLE
+                }
+                else -> {
+                    loadProjectCoverImage(ivEditPreview, null)
+                    tvImageStatus.text = if (removeCurrentImage) "Đã xóa ảnh (sẽ lưu không có ảnh)" else "Chưa có ảnh dự án"
+                    tvImageStatus.setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+                    btnRemoveEditImage.visibility = View.GONE
+                }
+            }
+        }
+        refreshEditImagePreview()
+
+        btnPickEditImage.setOnClickListener {
+            pendingScreenshotCallback = { uri ->
+                pickedNewImageUri = uri
+                removeCurrentImage = false
+                refreshEditImagePreview()
+            }
+            screenshotPicker.launch("image/*")
+        }
+        btnRemoveEditImage.setOnClickListener {
+            pickedNewImageUri = null
+            removeCurrentImage = true
+            refreshEditImagePreview()
+        }
+
+        // Text fields
+        formContainer.addView(makeFieldLabel("// TÊN DỰ ÁN *"))
+        val titleInput = makeDarkInput("Tên dự án", repairMojibake(project.title))
+        formContainer.addView(titleInput)
+
+        formContainer.addView(makeFieldLabel("// MÔ TẢ NGẮN"))
+        val taglineInput = makeDarkInput("Mô tả ngắn", project.tagline?.let(::repairMojibake).orEmpty())
+        formContainer.addView(taglineInput)
+
+        formContainer.addView(makeFieldLabel("// CÔNG NGHỆ / MÔ TẢ CHI TIẾT"))
+        val descInput = makeDarkInput("Công nghệ / mô tả chi tiết", project.description?.let(::repairMojibake).orEmpty(), multiLine = true)
+        formContainer.addView(descInput)
+
+        formContainer.addView(makeFieldLabel("// GITHUB REPO URL"))
+        val repoInput = makeDarkInput("https://github.com/...", project.repositoryUrl.orEmpty())
+        formContainer.addView(repoInput)
+
+        formContainer.addView(makeFieldLabel("// LIVE DEMO URL"))
+        val demoInput = makeDarkInput("https://...", project.demoUrl.orEmpty())
+        formContainer.addView(demoInput)
+
+        val maxScrollHeight = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+        val scrollView = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                maxScrollHeight
+            ).apply {
+                topMargin = dp(8)
+            }
+            addView(formContainer)
+        }
+        root.addView(scrollView)
+
+        // Footer buttons
+        val footerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(12)
+            }
+        }
+        val btnCancel = TextView(this).apply {
+            text = "Hủy"
+            setTextColor(android.graphics.Color.parseColor("#A0A0B0"))
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedDrawable("#1A1A24", 10f, "#2A2A35", 1)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val btnSave = TextView(this).apply {
+            text = "Lưu thay đổi"
+            setTextColor(android.graphics.Color.parseColor("#0B0B10"))
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = roundedDrawable("#00FF66", 10f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
+        }
+        footerRow.addView(btnCancel)
+        footerRow.addView(btnSave)
+        root.addView(footerRow)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(root)
+            .create()
+
+        btnCloseTop.setOnClickListener { dialog.dismiss() }
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener {
+            pendingScreenshotCallback = null
+        }
+
+        btnSave.setOnClickListener {
+            val newTitle = titleInput.text.toString().trim()
+            val newTagline = taglineInput.text.toString().trim().ifEmpty { null }
+            val newDesc = descInput.text.toString().trim().ifEmpty { null }
+            val newRepo = repoInput.text.toString().trim().ifEmpty { null }
+            val newDemo = demoInput.text.toString().trim().ifEmpty { null }
+            if (newTitle.isBlank()) {
+                titleInput.error = "Tên dự án không được để trống"
+                return@setOnClickListener
+            }
+
+            btnSave.isEnabled = false
+            btnCancel.isEnabled = false
+            btnSave.text = if (pickedNewImageUri != null) "Đang tải ảnh..." else "Đang lưu..."
+
+            lifecycleScope.launch {
+                try {
+                    val finalCoverImageUrl: String? = when {
+                        pickedNewImageUri != null -> {
+                            val uploadResult = uploadProjectImageUri(pickedNewImageUri!!)
+                            if (uploadResult.isFailure) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    uploadResult.exceptionOrNull()?.message ?: "Không thể tải ảnh lên.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                btnSave.isEnabled = true
+                                btnCancel.isEnabled = true
+                                btnSave.text = "Lưu thay đổi"
+                                return@launch
+                            }
+                            uploadResult.getOrNull()
+                        }
+                        removeCurrentImage -> null
+                        else -> project.coverImageUrl
+                    }
+
+                    btnSave.text = "Đang lưu..."
+                    val response = DevSpotApiClient.service.updateProject(
+                        project.projectId,
+                        UpdateProjectRequest(
+                            creatorId = creatorId,
+                            title = newTitle,
+                            tagline = newTagline,
+                            description = newDesc,
+                            repositoryUrl = newRepo,
+                            demoUrl = newDemo,
+                            coverImageUrl = finalCoverImageUrl,
+                            location = project.location,
+                            latitude = project.latitude,
+                            longitude = project.longitude,
+                            locationPrivacy = project.locationPrivacy,
+                            status = project.status
                         )
-                        if (response.isSuccessful) {
-                            val updatedProject = project.copy(
-                                title = newTitle,
-                                tagline = newTagline,
-                                description = newDesc,
-                                repositoryUrl = newRepo,
-                                demoUrl = newDemo
-                            )
-                            selectedApiProject = updatedProject
-                            cachedApiProjects = cachedApiProjects.map {
-                                if (it.projectId == updatedProject.projectId) updatedProject else it
-                            }
-                            if (!isFinishing && !isDestroyed && currentLayout == R.layout.activity_project_detail) {
-                                updateProjectDetailFromSelection()
-                                updateProjectBookmarkButton()
-                            }
-                            Toast.makeText(this@MainActivity, "Đã cập nhật dự án thành công!", Toast.LENGTH_SHORT).show()
+                    )
+                    if (response.isSuccessful) {
+                        val updatedProject = project.copy(
+                            title = newTitle,
+                            tagline = newTagline,
+                            description = newDesc,
+                            repositoryUrl = newRepo,
+                            demoUrl = newDemo,
+                            coverImageUrl = finalCoverImageUrl
+                        )
+                        selectedApiProject = updatedProject
+                        cachedApiProjects = cachedApiProjects.map {
+                            if (it.projectId == updatedProject.projectId) updatedProject else it
+                        }
+                        dialog.dismiss()
+                        if (!isFinishing && !isDestroyed && currentLayout == R.layout.activity_project_detail) {
+                            updateProjectDetailFromSelection()
+                            updateProjectBookmarkButton()
+                        }
+                        Toast.makeText(this@MainActivity, "Đã cập nhật dự án thành công!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val errMsg = if (response.code() == 409) {
+                            "Bạn đã có dự án khác trùng tiêu đề này."
                         } else {
-                            val errMsg = if (response.code() == 409) {
-                                "Bạn đã có dự án khác trùng tiêu đề này."
-                            } else {
-                                "Không cập nhật được dự án (HTTP ${response.code()})."
-                            }
-                            Toast.makeText(
-                                this@MainActivity,
-                                errMsg,
-                                Toast.LENGTH_LONG
-                            ).show()
+                            "Không cập nhật được dự án (HTTP ${response.code()})."
                         }
-                    } catch (_: Exception) {
-                        if (!isFinishing && !isDestroyed) {
-                            Toast.makeText(this@MainActivity, "Không kết nối được máy chủ.", Toast.LENGTH_LONG).show()
-                        }
+                        Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
+                        btnSave.isEnabled = true
+                        btnCancel.isEnabled = true
+                        btnSave.text = "Lưu thay đổi"
+                    }
+                } catch (_: Exception) {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, "Không kết nối được máy chủ.", Toast.LENGTH_LONG).show()
+                        btnSave.isEnabled = true
+                        btnCancel.isEnabled = true
+                        btnSave.text = "Lưu thay đổi"
                     }
                 }
             }
-            .setNegativeButton("Hủy", null)
-            .show()
+        }
+
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
     }
 
     private fun confirmDeleteProject(project: com.example.devspot.data.ProjectDto) {

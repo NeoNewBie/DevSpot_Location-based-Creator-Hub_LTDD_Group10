@@ -9,6 +9,7 @@ using System.Text.Unicode;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
@@ -51,6 +52,75 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 DevSpotDatabaseBootstrap.Initialize(app.Configuration, app.Environment, app.Logger);
 app.UseRateLimiter();
+
+var uploadsRoot = Path.Combine(app.Environment.ContentRootPath, "uploads");
+var projectUploadsDir = Path.Combine(uploadsRoot, "projects");
+Directory.CreateDirectory(projectUploadsDir);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(uploadsRoot),
+    RequestPath = "/uploads"
+});
+
+app.MapPost("/api/uploads/project-image", async (
+    HttpContext httpContext,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    if (DevSpotSessionToken.RequireAuth(httpContext, configuration, out var authUser) is IResult authError)
+    {
+        return authError;
+    }
+
+    if (!httpContext.Request.HasFormContentType)
+    {
+        return Results.BadRequest(new ErrorResponse("Multipart form data with an image file is required."));
+    }
+
+    var form = await httpContext.Request.ReadFormAsync(cancellationToken);
+    var file = form.Files["file"] ?? form.Files.FirstOrDefault();
+    if (file is null || file.Length == 0)
+    {
+        return Results.BadRequest(new ErrorResponse("Vui lòng chọn tệp hình ảnh hợp lệ."));
+    }
+
+    const long maxBytes = 10L * 1024L * 1024L;
+    if (file.Length > maxBytes)
+    {
+        return Results.BadRequest(new ErrorResponse("Ảnh vượt quá giới hạn 10MB."));
+    }
+
+    var ext = Path.GetExtension(file.FileName)?.ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(ext) || ext is not (".jpg" or ".jpeg" or ".png" or ".webp" or ".gif"))
+    {
+        ext = file.ContentType?.ToLowerInvariant() switch
+        {
+            "image/png" => ".png",
+            "image/webp" => ".webp",
+            "image/gif" => ".gif",
+            "image/jpeg" or "image/jpg" => ".jpg",
+            _ => string.Empty
+        };
+    }
+
+    if (string.IsNullOrEmpty(ext))
+    {
+        return Results.BadRequest(new ErrorResponse("Chỉ hỗ trợ ảnh định dạng PNG, JPG, WEBP hoặc GIF."));
+    }
+
+    Directory.CreateDirectory(projectUploadsDir);
+    var savedFileName = $"p_{authUser.UserId}_{Guid.NewGuid():N}{ext}";
+    var savedFullPath = Path.Combine(projectUploadsDir, savedFileName);
+
+    await using (var stream = File.Create(savedFullPath))
+    {
+        await file.CopyToAsync(stream, cancellationToken);
+    }
+
+    var relativeUrl = $"/uploads/projects/{savedFileName}";
+    return Results.Ok(new { url = relativeUrl, fileName = savedFileName });
+})
+.DisableAntiforgery();
 
 app.MapGet("/api/health/db", async (IConfiguration configuration, CancellationToken cancellationToken) =>
 {

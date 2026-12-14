@@ -307,12 +307,12 @@
                 android:textColorHint="#555555"
                 android:textSize="13sp" />
 
-            <!-- 6. KHUNG CHỌN ÁNH SCREENSHOT GIAO DIỆN -->
+            <!-- 6. KHUNG CHỌN ẢNH SCREENSHOT GIAO DIỆN -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="// ÁNH SCREENSHOT GIAO DIỆN"
+                android:text="// ẢNH SCREENSHOT GIAO DIỆN"
                 android:textColor="#A0A0B0"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -320,9 +320,11 @@
             <LinearLayout
                 android:id="@+id/btnSelectScreenshot"
                 android:layout_width="match_parent"
-                android:layout_height="100dp"
+                android:layout_height="108dp"
                 android:layout_marginTop="6dp"
                 android:background="#1A1A24"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center"
                 android:orientation="vertical"
                 android:padding="12dp">
@@ -346,9 +348,74 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="PNG, JPG tối đa 10MB • Tỷ lệ khuyến nghị 16:9"
-                    android:textColor="#555555"
+                    android:text="PNG, JPG, WEBP tối đa 10MB • Tỷ lệ khuyến nghị 16:9"
+                    android:textColor="#8E8EA0"
                     android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/layoutScreenshotPreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#1A1A24"
+                android:orientation="vertical"
+                android:padding="10dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/ivScreenshotPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="180dp"
+                    android:background="#0F0F15"
+                    android:contentDescription="Xem trước ảnh dự án"
+                    android:scaleType="centerCrop" />
+
+                <TextView
+                    android:id="@+id/tvScreenshotFileName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="✓ Đã chọn ảnh"
+                    android:textColor="#00FF66"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnChangeScreenshot"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#242434"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="📷 Đổi ảnh"
+                        android:textAllCaps="false"
+                        android:textColor="#00F3FF"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnRemoveScreenshot"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="#3A1F26"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="14dp"
+                        android:text="Xóa ảnh"
+                        android:textAllCaps="false"
+                        android:textColor="#FF6B6B"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Spacer đẩy nút bấm xuống -->
