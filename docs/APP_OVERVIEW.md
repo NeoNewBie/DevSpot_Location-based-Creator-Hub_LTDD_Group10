@@ -82,7 +82,7 @@ Phạm vi ý tưởng gồm portfolio, ghim dự án trên bản đồ, khám ph
 
 ## 6. Phạm vi tích hợp và xác minh
 
-Backend có endpoint cho health check, tài khoản, reset mật khẩu, Creator/dự án, bình luận và đánh giá dự án, tin nhắn và lời mời phỏng vấn. Đăng nhập kiểm tra PBKDF2-SHA256; đăng ký tạo tài khoản và hồ sơ Creator hoặc Recruiter trong cùng SQL transaction. Reset password dùng mã ngẫu nhiên một lần, hash SHA-256 trong SQL, hết hạn sau 30 phút và gửi qua SMTP cấu hình ở backend. Login/register/reset có rate limit. Client chưa nhận token/session; phiên đăng nhập hiện chỉ giữ trong bộ nhớ Activity.
+Backend có endpoint cho health check, tài khoản, reset mật khẩu, Creator/dự án, bình luận và đánh giá dự án, tin nhắn và lời mời phỏng vấn. Đăng nhập kiểm tra PBKDF2-SHA256; đăng ký tạo tài khoản và hồ sơ Creator hoặc Recruiter trong cùng SQL transaction. Reset password dùng mã ngẫu nhiên một lần, hash SHA-256 trong SQL, hết hạn sau 30 phút và gửi qua SMTP cấu hình ở backend. Login/register/reset có rate limit. Đăng nhập/đăng ký cấp HMAC Bearer token (`DevSpotSessionToken`) được lưu phiên trong `SharedPreferences` của ứng dụng Android và gửi tự động qua interceptor của `DevSpotApiClient`.
 
 Schema SQL lưu dự án, Creator, bình luận, đánh giá, tin nhắn, lời mời và mã reset. App yêu cầu API và SQL Server đang chạy; URL mặc định hỗ trợ emulator (`10.0.2.2:5080`) và điện thoại cắm USB (`127.0.0.1:5080` qua `adb reverse`), còn chạy qua Wi-Fi LAN cần cấu hình `devspotApiBaseUrl`. Email reset cần cấu hình SMTP. Like, follow, bookmark, thông báo, chỉnh sửa hồ sơ và quyền riêng tư chưa được đồng bộ database.
 

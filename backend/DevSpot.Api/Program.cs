@@ -1229,14 +1229,32 @@ app.MapPut("/api/interviews/{id:int}/status", async (
             return Results.Conflict(new ErrorResponse($"Cannot change interview status from terminal state '{currentStatus}'."));
         }
 
-        if (targetStatus == "Cancelled" && authUser.UserId != recruiterId)
+        if (targetStatus == "Cancelled")
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (authUser.UserId != recruiterId)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
         }
-
-        if (targetStatus is "Accepted" or "Declined" or "Proposed" && authUser.UserId != creatorId)
+        else if (currentStatus == "Accepted")
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Conflict(new ErrorResponse("Cannot change an already accepted interview except cancelling by the recruiter."));
+        }
+        else if (targetStatus == "Proposed")
+        {
+            if (authUser.UserId != creatorId)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+        }
+        else if (targetStatus is "Accepted" or "Declined")
+        {
+            var canRespondToProposal = currentStatus == "Proposed" && (authUser.UserId == recruiterId || authUser.UserId == creatorId);
+            var canRespondToPending = currentStatus == "Pending" && authUser.UserId == creatorId;
+            if (!canRespondToProposal && !canRespondToPending)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
         }
 
         var mergedNote = string.IsNullOrWhiteSpace(noteUpdate)
@@ -1723,6 +1741,7 @@ app.MapDelete("/api/projects/{id:int}", async (
 
 app.MapGet("/api/projects/{projectKey}/comments", async (
     string projectKey,
+    HttpContext httpContext,
     IConfiguration configuration,
     CancellationToken cancellationToken) =>
 {
@@ -1731,13 +1750,16 @@ app.MapGet("/api/projects/{projectKey}/comments", async (
     var connectionString = configuration.GetConnectionString("DevSpot");
     if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
 
+    var caller = DevSpotSessionToken.TryValidate(httpContext, configuration);
     try
     {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
-        var projectId = await ApiHelpers.ResolveProjectIdAsync(connection, normalizedKey, cancellationToken);
-        if (projectId is null)
+        var projectInfo = await ApiHelpers.ResolveProjectInfoAsync(connection, normalizedKey, cancellationToken);
+        if (projectInfo is null ||
+            (!string.Equals(projectInfo.Status, "Published", StringComparison.OrdinalIgnoreCase) &&
+             caller?.UserId != projectInfo.CreatorId))
         {
             return Results.Ok(Array.Empty<ProjectCommentDto>());
         }
@@ -1751,7 +1773,7 @@ app.MapGet("/api/projects/{projectKey}/comments", async (
             ORDER BY c.CreatedAt DESC, c.CommentId DESC
             """,
             connection);
-        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId.Value;
+        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectInfo.ProjectId;
 
         var list = new List<ProjectCommentDto>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -1805,11 +1827,14 @@ app.MapPost("/api/projects/{projectKey}/comments", async (
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
-        var projectId = await ApiHelpers.ResolveProjectIdAsync(connection, normalizedKey, cancellationToken);
-        if (projectId is null)
+        var projectInfo = await ApiHelpers.ResolveProjectInfoAsync(connection, normalizedKey, cancellationToken);
+        if (projectInfo is null ||
+            (!string.Equals(projectInfo.Status, "Published", StringComparison.OrdinalIgnoreCase) &&
+             authUser.UserId != projectInfo.CreatorId))
         {
             return Results.NotFound(new ErrorResponse("Project not found for commenting."));
         }
+        var projectId = projectInfo.ProjectId;
 
         string authorName;
         string authorRole;
@@ -1834,7 +1859,7 @@ app.MapPost("/api/projects/{projectKey}/comments", async (
             VALUES (@ProjectId, @UserId, @Content)
             """,
             connection);
-        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId.Value;
+        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId;
         cmd.Parameters.Add("@UserId", System.Data.SqlDbType.Int).Value = authUser.UserId;
         cmd.Parameters.Add("@Content", System.Data.SqlDbType.NVarChar, 2000).Value = content;
 
@@ -1862,6 +1887,7 @@ app.MapPost("/api/projects/{projectKey}/comments", async (
 
 app.MapGet("/api/projects/{projectKey}/reviews", async (
     string projectKey,
+    HttpContext httpContext,
     IConfiguration configuration,
     CancellationToken cancellationToken) =>
 {
@@ -1870,13 +1896,16 @@ app.MapGet("/api/projects/{projectKey}/reviews", async (
     var connectionString = configuration.GetConnectionString("DevSpot");
     if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
 
+    var caller = DevSpotSessionToken.TryValidate(httpContext, configuration);
     try
     {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
-        var projectId = await ApiHelpers.ResolveProjectIdAsync(connection, normalizedKey, cancellationToken);
-        if (projectId is null)
+        var projectInfo = await ApiHelpers.ResolveProjectInfoAsync(connection, normalizedKey, cancellationToken);
+        if (projectInfo is null ||
+            (!string.Equals(projectInfo.Status, "Published", StringComparison.OrdinalIgnoreCase) &&
+             caller?.UserId != projectInfo.CreatorId))
         {
             return Results.Ok(Array.Empty<ProjectReviewDto>());
         }
@@ -1890,7 +1919,7 @@ app.MapGet("/api/projects/{projectKey}/reviews", async (
             ORDER BY r.CreatedAt DESC, r.ReviewId DESC
             """,
             connection);
-        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId.Value;
+        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectInfo.ProjectId;
 
         var list = new List<ProjectReviewDto>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -1951,11 +1980,17 @@ app.MapPost("/api/projects/{projectKey}/reviews", async (
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
-        var projectId = await ApiHelpers.ResolveProjectIdAsync(connection, normalizedKey, cancellationToken);
-        if (projectId is null)
+        var projectInfo = await ApiHelpers.ResolveProjectInfoAsync(connection, normalizedKey, cancellationToken);
+        if (projectInfo is null ||
+            !string.Equals(projectInfo.Status, "Published", StringComparison.OrdinalIgnoreCase))
         {
             return Results.NotFound(new ErrorResponse("Project not found for review."));
         }
+        if (projectInfo.CreatorId == authUser.UserId)
+        {
+            return Results.BadRequest(new ErrorResponse("Bạn không thể tự đánh giá dự án của chính mình."));
+        }
+        var projectId = projectInfo.ProjectId;
 
         string authorName;
         string authorRole;
@@ -1986,7 +2021,7 @@ app.MapPost("/api/projects/{projectKey}/reviews", async (
             OUTPUT inserted.ReviewId, inserted.CreatedAt;
             """,
             connection);
-        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId.Value;
+        cmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = projectId;
         cmd.Parameters.Add("@ReviewerId", System.Data.SqlDbType.Int).Value = authUser.UserId;
         cmd.Parameters.Add("@Rating", System.Data.SqlDbType.TinyInt).Value = ratingByte;
         cmd.Parameters.Add("@Content", System.Data.SqlDbType.NVarChar, 2000).Value = comment;
@@ -2256,41 +2291,51 @@ internal static class ApiHelpers
             out result);
     }
 
-    public static async Task<int?> ResolveProjectIdAsync(
+    public sealed record ResolvedProjectInfo(int ProjectId, int CreatorId, string Status);
+
+    public static async Task<ResolvedProjectInfo?> ResolveProjectInfoAsync(
         SqlConnection connection,
         string projectKey,
         CancellationToken cancellationToken)
     {
         var trimmed = projectKey.Trim();
+        int? lookupId = null;
         if (trimmed.StartsWith("api-", StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(trimmed[4..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var apiId) &&
             apiId > 0)
         {
-            await using var existsCmd = new SqlCommand(
-                "SELECT ProjectId FROM dbo.Projects WHERE ProjectId = @ProjectId",
-                connection);
-            existsCmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = apiId;
-            var found = await existsCmd.ExecuteScalarAsync(cancellationToken);
-            return found is int existingId ? existingId : null;
+            lookupId = apiId;
         }
-
-        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericId) &&
+        else if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericId) &&
             numericId > 0)
         {
-            await using var existsCmd = new SqlCommand(
-                "SELECT ProjectId FROM dbo.Projects WHERE ProjectId = @ProjectId",
+            lookupId = numericId;
+        }
+
+        if (lookupId is int id)
+        {
+            await using var byIdCmd = new SqlCommand(
+                "SELECT ProjectId, CreatorId, Status FROM dbo.Projects WHERE ProjectId = @ProjectId",
                 connection);
-            existsCmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = numericId;
-            var found = await existsCmd.ExecuteScalarAsync(cancellationToken);
-            return found is int existingId ? existingId : null;
+            byIdCmd.Parameters.Add("@ProjectId", System.Data.SqlDbType.Int).Value = id;
+            await using var reader = await byIdCmd.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return new ResolvedProjectInfo(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2));
+            }
+            return null;
         }
 
         await using var byTitleCmd = new SqlCommand(
-            "SELECT TOP 1 ProjectId FROM dbo.Projects WHERE Title = @Title ORDER BY ProjectId ASC",
+            "SELECT TOP 1 ProjectId, CreatorId, Status FROM dbo.Projects WHERE Title = @Title ORDER BY ProjectId ASC",
             connection);
         byTitleCmd.Parameters.Add("@Title", System.Data.SqlDbType.NVarChar, 200).Value = trimmed;
-        var titleFound = await byTitleCmd.ExecuteScalarAsync(cancellationToken);
-        return titleFound is int titleId ? titleId : null;
+        await using var titleReader = await byTitleCmd.ExecuteReaderAsync(cancellationToken);
+        if (await titleReader.ReadAsync(cancellationToken))
+        {
+            return new ResolvedProjectInfo(titleReader.GetInt32(0), titleReader.GetInt32(1), titleReader.GetString(2));
+        }
+        return null;
     }
 }
 
