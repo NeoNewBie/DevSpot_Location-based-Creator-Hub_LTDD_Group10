@@ -1293,11 +1293,15 @@ app.MapPut("/api/interviews/{id:int}/status", async (
 }).WithName("UpdateInterviewStatus");
 
 app.MapGet("/api/projects", async (
+    HttpContext httpContext,
     IConfiguration configuration,
     CancellationToken cancellationToken) =>
 {
     var connectionString = configuration.GetConnectionString("DevSpot");
     if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
+
+    var caller = DevSpotSessionToken.TryValidate(httpContext, configuration);
+    var callerId = caller?.UserId ?? -1;
 
     try
     {
@@ -1307,10 +1311,10 @@ app.MapGet("/api/projects", async (
             """
             SELECT p.ProjectId, p.CreatorId, p.Title, p.Tagline, p.Description,
                    p.RepositoryUrl, p.DemoUrl, p.CoverImageUrl, p.Location,
-                   CASE WHEN p.LocationPrivacy = 'Area'
+                   CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Area'
                         THEN CAST(ROUND(p.Latitude, 2) AS DECIMAL(9,6))
                         ELSE p.Latitude END AS Latitude,
-                   CASE WHEN p.LocationPrivacy = 'Area'
+                   CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Area'
                         THEN CAST(ROUND(p.Longitude, 2) AS DECIMAL(9,6))
                         ELSE p.Longitude END AS Longitude,
                    p.LocationPrivacy, p.Status, p.CreatedAt
@@ -1322,6 +1326,7 @@ app.MapGet("/api/projects", async (
             ORDER BY p.CreatedAt DESC
             """,
             connection);
+        command.Parameters.Add("@CallerId", System.Data.SqlDbType.Int).Value = callerId;
 
         var projects = new List<ProjectDto>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -1508,8 +1513,14 @@ app.MapPost("/api/projects", async (
         command.Parameters.Add("@DemoUrl", System.Data.SqlDbType.NVarChar, 500).Value = (object?)demoUrl ?? DBNull.Value;
         command.Parameters.Add("@CoverImageUrl", System.Data.SqlDbType.NVarChar, 500).Value = (object?)coverImageUrl ?? DBNull.Value;
         command.Parameters.Add("@Location", System.Data.SqlDbType.NVarChar, 150).Value = (object?)location ?? DBNull.Value;
-        command.Parameters.Add("@Latitude", System.Data.SqlDbType.Decimal).Value = (object?)request.Latitude ?? DBNull.Value;
-        command.Parameters.Add("@Longitude", System.Data.SqlDbType.Decimal).Value = (object?)request.Longitude ?? DBNull.Value;
+        var createLatParam = command.Parameters.Add("@Latitude", System.Data.SqlDbType.Decimal);
+        createLatParam.Precision = 9;
+        createLatParam.Scale = 6;
+        createLatParam.Value = (object?)request.Latitude ?? DBNull.Value;
+        var createLonParam = command.Parameters.Add("@Longitude", System.Data.SqlDbType.Decimal);
+        createLonParam.Precision = 9;
+        createLonParam.Scale = 6;
+        createLonParam.Value = (object?)request.Longitude ?? DBNull.Value;
         command.Parameters.Add("@LocationPrivacy", System.Data.SqlDbType.VarChar, 20).Value = normalizedPrivacy;
         command.Parameters.Add("@Status", System.Data.SqlDbType.VarChar, 20).Value = normalizedStatus;
 
@@ -1632,8 +1643,14 @@ app.MapPut("/api/projects/{id:int}", async (
         command.Parameters.Add("@DemoUrl", System.Data.SqlDbType.NVarChar, 500).Value = (object?)request.DemoUrl?.Trim() ?? DBNull.Value;
         command.Parameters.Add("@CoverImageUrl", System.Data.SqlDbType.NVarChar, 500).Value = (object?)request.CoverImageUrl?.Trim() ?? DBNull.Value;
         command.Parameters.Add("@Location", System.Data.SqlDbType.NVarChar, 150).Value = (object?)request.Location?.Trim() ?? DBNull.Value;
-        command.Parameters.Add("@Latitude", System.Data.SqlDbType.Decimal).Value = (object?)request.Latitude ?? DBNull.Value;
-        command.Parameters.Add("@Longitude", System.Data.SqlDbType.Decimal).Value = (object?)request.Longitude ?? DBNull.Value;
+        var createLatParam = command.Parameters.Add("@Latitude", System.Data.SqlDbType.Decimal);
+        createLatParam.Precision = 9;
+        createLatParam.Scale = 6;
+        createLatParam.Value = (object?)request.Latitude ?? DBNull.Value;
+        var createLonParam = command.Parameters.Add("@Longitude", System.Data.SqlDbType.Decimal);
+        createLonParam.Precision = 9;
+        createLonParam.Scale = 6;
+        createLonParam.Value = (object?)request.Longitude ?? DBNull.Value;
         command.Parameters.Add("@LocationPrivacy", System.Data.SqlDbType.VarChar, 20).Value = normalizedPrivacy;
         command.Parameters.Add("@Status", System.Data.SqlDbType.VarChar, 20).Value = normalizedStatus;
 

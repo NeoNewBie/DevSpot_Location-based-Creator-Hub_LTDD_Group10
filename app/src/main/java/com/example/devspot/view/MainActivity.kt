@@ -1173,6 +1173,11 @@ class MainActivity : AppCompatActivity() {
                                     if (!isFinishing && !isDestroyed && currentLayout == R.layout.fragment_drop_project_pin) {
                                         submit.text = "ĐANG LƯU DỰ ÁN..."
                                     }
+                                    val pinLocationPrivacy = if (selectedLocationPrivacy().equals("Hidden", ignoreCase = true)) {
+                                        "Hidden"
+                                    } else {
+                                        "Exact"
+                                    }
                                     val response = DevSpotApiClient.service.createProject(
                                         CreateProjectRequest(
                                             creatorId = creatorId,
@@ -1185,7 +1190,7 @@ class MainActivity : AppCompatActivity() {
                                             location = String.format(Locale.US, "%.6f, %.6f", latitude, longitude),
                                             latitude = latitude,
                                             longitude = longitude,
-                                            locationPrivacy = selectedLocationPrivacy(),
+                                            locationPrivacy = pinLocationPrivacy,
                                             status = "Published"
                                         )
                                     )
@@ -2189,7 +2194,7 @@ class MainActivity : AppCompatActivity() {
             title = "Vị trí dự án đã chọn"
             snippet = "Ghim dự án"
             icon = projectPinIcon(view, isNew = false, isOwnedByCurrentUser = true)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
         }
 
         fun refreshSelection() {
@@ -2416,7 +2421,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 icon = currentLocationPinIcon(view)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
             currentLocationMarker = locMarker
             view.overlays.add(locMarker)
@@ -2432,7 +2437,7 @@ class MainActivity : AppCompatActivity() {
                 title = repairMojibake(pin.item.title)
                 snippet = repairMojibake(pin.item.description)
                 icon = projectPinIcon(view, false)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 setOnMarkerClickListener { _, _ ->
                     showMapPinActions(pin.item)
                     true
@@ -2534,7 +2539,7 @@ class MainActivity : AppCompatActivity() {
                             isNew = project.projectId == focusedProject?.projectId,
                             isOwnedByCurrentUser = project.creatorId == currentUserId
                         )
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         setOnMarkerClickListener { _, _ ->
                             showApiProjectPinActions(project)
                             true
@@ -2558,7 +2563,7 @@ class MainActivity : AppCompatActivity() {
                             isNew = false,
                             isOwnedByCurrentUser = creator.userId == currentUserId
                         )
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         setOnMarkerClickListener { _, _ ->
                             showMapCreatorActions(creator)
                             true
