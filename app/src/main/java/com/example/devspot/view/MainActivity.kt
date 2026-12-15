@@ -816,85 +816,103 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            R.layout.activity_password_reset -> bind(R.id.btnSendResetLink) {
-                val email = findViewById<EditText>(R.id.etResetEmail)
-                val resetCode = findViewById<EditText>(R.id.etResetCode)
-                val newPassword = findViewById<EditText>(R.id.etNewPassword)
-                val resetCodeLayout = findViewById<View>(R.id.layoutResetCode)
-                val newPasswordLayout = findViewById<View>(R.id.layoutNewPassword)
-                val feedback = findViewById<TextView>(R.id.tvResetFeedback)
-                val submit = findViewById<Button>(R.id.btnSendResetLink)
-                if (email.text.isNullOrBlank() && currentUserEmail != null) {
-                    email.setText(currentUserEmail)
+            R.layout.activity_password_reset -> {
+                val emailField = findViewById<EditText>(R.id.etResetEmail)
+                if (emailField != null && emailField.text.isNullOrBlank() && currentUserEmail != null) {
+                    emailField.setText(currentUserEmail)
                 }
-                val accountEmail = email.text.toString().trim()
-                if (!Patterns.EMAIL_ADDRESS.matcher(accountEmail).matches()) {
-                    email.error = "Vui lòng nhập email hợp lệ"
-                } else if (resetCodeLayout.visibility != View.VISIBLE) {
-                    submit.isEnabled = false
-                    lifecycleScope.launch {
-                        try {
-                            val response = DevSpotApiClient.service.forgotPassword(
-                                ForgotPasswordRequest(accountEmail)
-                            )
-                            if (response.isSuccessful) {
-                                feedback.text =
-                                    "Nếu email đã đăng ký, mã khôi phục sẽ được gửi đến hộp thư. Mã có hiệu lực 30 phút."
-                                resetCodeLayout.visibility = View.VISIBLE
-                                newPasswordLayout.visibility = View.VISIBLE
-                                submit.text = "ĐẶT LẠI MẬT KHẨU"
-                            } else {
-                                feedback.text = "Không gửi được hướng dẫn (HTTP ${response.code()}). Kiểm tra cấu hình email của máy chủ."
-                            }
-                            feedback.visibility = View.VISIBLE
-                        } catch (_: Exception) {
-                            feedback.text = "Không thể kết nối API để gửi hướng dẫn đặt lại mật khẩu."
-                            feedback.visibility = View.VISIBLE
-                        } finally {
-                            submit.isEnabled = true
-                        }
+                bind(R.id.btnSendResetLink) {
+                    val email = findViewById<EditText>(R.id.etResetEmail)
+                    val resetCode = findViewById<EditText>(R.id.etResetCode)
+                    val newPassword = findViewById<EditText>(R.id.etNewPassword)
+                    val resetCodeLayout = findViewById<View>(R.id.layoutResetCode)
+                    val newPasswordLayout = findViewById<View>(R.id.layoutNewPassword)
+                    val feedback = findViewById<TextView>(R.id.tvResetFeedback)
+                    val submit = findViewById<Button>(R.id.btnSendResetLink)
+                    if (email.text.isNullOrBlank() && currentUserEmail != null) {
+                        email.setText(currentUserEmail)
                     }
-                } else {
-                    val code = resetCode.text.toString().trim()
-                    val passwordText = newPassword.text.toString()
-                    when {
-                        code.isEmpty() -> resetCode.error = "Nhập mã đã nhận qua email"
-                        passwordText.length < 8 -> newPassword.error = "Mật khẩu cần có ít nhất 8 ký tự"
-                        passwordText.length > 128 -> newPassword.error = "Mật khẩu không được vượt quá 128 ký tự"
-                        else -> {
-                            submit.isEnabled = false
-                            lifecycleScope.launch {
-                                try {
-                                    val response = DevSpotApiClient.service.resetPassword(
-                                        ResetPasswordRequest(accountEmail, code, passwordText)
-                                    )
-                                    if (isFinishing || isDestroyed || currentLayout != R.layout.activity_password_reset) {
-                                        return@launch
-                                    }
-                                    if (response.isSuccessful) {
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        performFullLogout(showToast = false)
-                                    } else {
-                                        feedback.text = when (response.code()) {
-                                            400 -> "Mã khôi phục không đúng hoặc đã hết hạn."
-                                            429 -> "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau."
-                                            else -> "Không thể đặt lại mật khẩu (HTTP ${response.code()})."
+                    val accountEmail = email.text.toString().trim()
+                    if (!Patterns.EMAIL_ADDRESS.matcher(accountEmail).matches()) {
+                        email.error = "Vui lòng nhập email hợp lệ"
+                    } else if (resetCodeLayout.visibility != View.VISIBLE) {
+                        submit.isEnabled = false
+                        lifecycleScope.launch {
+                            try {
+                                val response = DevSpotApiClient.service.forgotPassword(
+                                    ForgotPasswordRequest(accountEmail)
+                                )
+                                if (isFinishing || isDestroyed || currentLayout != R.layout.activity_password_reset) {
+                                    return@launch
+                                }
+                                if (response.isSuccessful) {
+                                    feedback.text =
+                                        "Nếu email đã đăng ký, mã khôi phục sẽ được gửi đến hộp thư. Mã có hiệu lực 30 phút."
+                                    resetCodeLayout.visibility = View.VISIBLE
+                                    newPasswordLayout.visibility = View.VISIBLE
+                                    submit.text = "ĐẶT LẠI MẬT KHẨU"
+                                } else {
+                                    feedback.text = "Không gửi được hướng dẫn (HTTP ${response.code()}). Kiểm tra cấu hình email của máy chủ."
+                                }
+                                feedback.visibility = View.VISIBLE
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                if (isFinishing || isDestroyed || currentLayout != R.layout.activity_password_reset) {
+                                    return@launch
+                                }
+                                feedback.text = "Không thể kết nối API để gửi hướng dẫn đặt lại mật khẩu."
+                                feedback.visibility = View.VISIBLE
+                            } finally {
+                                if (!isFinishing && !isDestroyed && currentLayout == R.layout.activity_password_reset) {
+                                    submit.isEnabled = true
+                                }
+                            }
+                        }
+                    } else {
+                        val code = resetCode.text.toString().trim()
+                        val passwordText = newPassword.text.toString()
+                        when {
+                            code.isEmpty() -> resetCode.error = "Nhập mã đã nhận qua email"
+                            passwordText.isBlank() || passwordText.length < 8 -> newPassword.error = "Mật khẩu cần có ít nhất 8 ký tự hợp lệ"
+                            passwordText.length > 128 -> newPassword.error = "Mật khẩu không được vượt quá 128 ký tự"
+                            else -> {
+                                submit.isEnabled = false
+                                lifecycleScope.launch {
+                                    try {
+                                        val response = DevSpotApiClient.service.resetPassword(
+                                            ResetPasswordRequest(accountEmail, code, passwordText)
+                                        )
+                                        if (isFinishing || isDestroyed || currentLayout != R.layout.activity_password_reset) {
+                                            return@launch
                                         }
+                                        if (response.isSuccessful) {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                            performFullLogout(showToast = false)
+                                        } else {
+                                            feedback.text = when (response.code()) {
+                                                400 -> "Mã khôi phục không đúng hoặc đã hết hạn."
+                                                429 -> "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau."
+                                                else -> "Không thể đặt lại mật khẩu (HTTP ${response.code()})."
+                                            }
+                                            feedback.visibility = View.VISIBLE
+                                        }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        if (isFinishing || isDestroyed || currentLayout != R.layout.activity_password_reset) {
+                                            return@launch
+                                        }
+                                        feedback.text = "Không thể kết nối API để đặt lại mật khẩu."
                                         feedback.visibility = View.VISIBLE
-                                    }
-                                } catch (_: Exception) {
-                                    if (isFinishing || isDestroyed || currentLayout != R.layout.activity_password_reset) {
-                                        return@launch
-                                    }
-                                    feedback.text = "Không thể kết nối API để đặt lại mật khẩu."
-                                    feedback.visibility = View.VISIBLE
-                                } finally {
-                                    if (!isFinishing && !isDestroyed && currentLayout == R.layout.activity_password_reset) {
-                                        submit.isEnabled = true
+                                    } finally {
+                                        if (!isFinishing && !isDestroyed && currentLayout == R.layout.activity_password_reset) {
+                                            submit.isEnabled = true
+                                        }
                                     }
                                 }
                             }
@@ -948,7 +966,7 @@ class MainActivity : AppCompatActivity() {
                         name.text.length > 120 -> name.error = "Họ tên không được vượt quá 120 ký tự"
                         !Patterns.EMAIL_ADDRESS.matcher(email.text.toString().trim()).matches() ->
                             email.error = "Vui lòng nhập email hợp lệ"
-                        password.text.length < 8 -> password.error = "Mật khẩu cần có ít nhất 8 ký tự"
+                        password.text.toString().isBlank() || password.text.length < 8 -> password.error = "Mật khẩu cần có ít nhất 8 ký tự hợp lệ"
                         password.text.length > 128 -> password.error = "Mật khẩu không được vượt quá 128 ký tự"
                         github.text.length > 500 -> github.error = "Liên kết không được vượt quá 500 ký tự"
                         !findViewById<CheckBox>(R.id.cbTerms).isChecked ->
@@ -985,7 +1003,7 @@ class MainActivity : AppCompatActivity() {
                         company.text.length > 150 -> company.error = "Tên công ty không được vượt quá 150 ký tự"
                         !Patterns.EMAIL_ADDRESS.matcher(email.text.toString().trim()).matches() ->
                             email.error = "Vui lòng nhập email hợp lệ"
-                        password.text.length < 8 -> password.error = "Mật khẩu cần có ít nhất 8 ký tự"
+                        password.text.toString().isBlank() || password.text.length < 8 -> password.error = "Mật khẩu cần có ít nhất 8 ký tự hợp lệ"
                         password.text.length > 128 -> password.error = "Mật khẩu không được vượt quá 128 ký tự"
                         !findViewById<CheckBox>(R.id.cbTerms).isChecked ->
                             Toast.makeText(this, "Vui lòng đồng ý điều khoản để tiếp tục.", Toast.LENGTH_SHORT).show()
@@ -1113,9 +1131,17 @@ class MainActivity : AppCompatActivity() {
                     val latitude = latitudeInput.text.toString().trim().toDoubleOrNull()
                     val longitude = longitudeInput.text.toString().trim().toDoubleOrNull()
                     val submit = findViewById<Button>(R.id.btnSubmitPin)
+                    val titleVal = projectName.text.toString().trim()
+                    val taglineVal = tagline.text.toString().trim()
+                    val repoVal = github.text.toString().trim()
+                    val demoVal = demo.text.toString().trim()
                     when {
-                        projectName.text.isNullOrBlank() -> projectName.error = "Vui lòng nhập tên dự án"
-                        tagline.text.isNullOrBlank() -> tagline.error = "Vui lòng nhập mô tả ngắn"
+                        titleVal.isBlank() -> projectName.error = "Vui lòng nhập tên dự án"
+                        titleVal.length > 200 -> projectName.error = "Tên dự án tối đa 200 ký tự"
+                        taglineVal.isBlank() -> tagline.error = "Vui lòng nhập mô tả ngắn"
+                        taglineVal.length > 128 -> tagline.error = "Mô tả ngắn tối đa 128 ký tự"
+                        repoVal.length > 500 -> github.error = "Liên kết GitHub tối đa 500 ký tự"
+                        demoVal.length > 500 -> demo.error = "Liên kết Demo tối đa 500 ký tự"
                         creatorId == null -> Toast.makeText(this, "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.", Toast.LENGTH_LONG).show()
                         latitude == null || longitude == null ||
                             latitude !in -90.0..90.0 || longitude !in -180.0..180.0 -> {
@@ -1147,6 +1173,11 @@ class MainActivity : AppCompatActivity() {
                                     if (!isFinishing && !isDestroyed && currentLayout == R.layout.fragment_drop_project_pin) {
                                         submit.text = "ĐANG LƯU DỰ ÁN..."
                                     }
+                                    val pinLocationPrivacy = if (selectedLocationPrivacy().equals("Hidden", ignoreCase = true)) {
+                                        "Hidden"
+                                    } else {
+                                        "Exact"
+                                    }
                                     val response = DevSpotApiClient.service.createProject(
                                         CreateProjectRequest(
                                             creatorId = creatorId,
@@ -1159,7 +1190,7 @@ class MainActivity : AppCompatActivity() {
                                             location = String.format(Locale.US, "%.6f, %.6f", latitude, longitude),
                                             latitude = latitude,
                                             longitude = longitude,
-                                            locationPrivacy = selectedLocationPrivacy(),
+                                            locationPrivacy = pinLocationPrivacy,
                                             status = "Published"
                                         )
                                     )
@@ -1310,13 +1341,22 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 bind(R.id.btnWriteReview) {
-                    showScreen(R.layout.activity_project_review)
+                    if (!recruiterMode && selectedApiProject?.creatorId == currentUserId) {
+                        Toast.makeText(this, "Bạn không thể tự đánh giá dự án của chính mình.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        showScreen(R.layout.activity_project_review)
+                    }
                 }
                 bind(R.id.btnActionInvite) {
                     if (recruiterMode && selectedApiProject != null) {
                         loadCreatorForInterview(selectedApiProject!!.creatorId)
-                    } else if (recruiterMode) showInterviewInvite(findDemoCreator(selectedDemoProject.creatorId))
-                    else showScreen(R.layout.activity_project_review)
+                    } else if (recruiterMode) {
+                        showInterviewInvite(findDemoCreator(selectedDemoProject.creatorId))
+                    } else if (selectedApiProject?.creatorId == currentUserId) {
+                        Toast.makeText(this, "Bạn không thể tự đánh giá dự án của chính mình.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        showScreen(R.layout.activity_project_review)
+                    }
                 }
             }
 
@@ -1369,7 +1409,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             R.layout.activity_interview_response -> {
-                bind(R.id.btnAcceptInterview) { updateInterviewResponse("Accepted", "Bạn đã chấp nhận lời mời.") }
+                bind(R.id.btnAcceptInterview) {
+                    val msg = if (recruiterMode && selectedInterviewStatus == "Proposed") {
+                        "Bạn đã chấp nhận lịch đề xuất mới của ứng viên."
+                    } else {
+                        "Bạn đã chấp nhận lời mời."
+                    }
+                    updateInterviewResponse("Accepted", msg)
+                }
                 bind(R.id.btnProposeInterview) {
                     val alternative = findViewById<EditText>(R.id.etAlternativeTime)
                     if (alternative.text.isNullOrBlank()) {
@@ -1378,7 +1425,13 @@ class MainActivity : AppCompatActivity() {
                         updateInterviewResponse("Proposed", "Đã gửi đề xuất lịch phỏng vấn.")
                     }
                 }
-                bind(R.id.btnDeclineInterview) { updateInterviewResponse("Declined", "Bạn đã từ chối lời mời.") }
+                bind(R.id.btnDeclineInterview) {
+                    if (recruiterMode && (selectedInterviewStatus == "Pending" || selectedInterviewStatus == "Accepted")) {
+                        updateInterviewResponse("Cancelled", "Bạn đã hủy lịch phỏng vấn.")
+                    } else {
+                        updateInterviewResponse("Declined", "Bạn đã từ chối lời mời.")
+                    }
+                }
             }
 
             R.layout.activity_chat_detail -> {
@@ -1627,24 +1680,23 @@ class MainActivity : AppCompatActivity() {
         setRows(R.id.rvInboxList, listOf(UiRow("Đang tải hộp thư...", "Đang đồng bộ tin nhắn và lời mời.")))
         lifecycleScope.launch {
             try {
-                val messageResponse = DevSpotApiClient.service.getUserMessages(userId)
-                val interviewResponse = DevSpotApiClient.service.getUserInterviews(userId)
-                if (currentLayout != R.layout.fragment_inbox || currentUserId != userId) return@launch
-                if (!messageResponse.isSuccessful || !interviewResponse.isSuccessful) {
+                val messageResponse = runCatching { DevSpotApiClient.service.getUserMessages(userId) }.getOrNull()
+                val interviewResponse = runCatching { DevSpotApiClient.service.getUserInterviews(userId) }.getOrNull()
+                if (isFinishing || isDestroyed || currentLayout != R.layout.fragment_inbox || currentUserId != userId) return@launch
+                val messagesOk = messageResponse?.isSuccessful == true
+                val interviewsOk = interviewResponse?.isSuccessful == true
+                if (!messagesOk && !interviewsOk) {
                     inboxEntries = emptyList()
+                    val code = messageResponse?.code() ?: interviewResponse?.code()
+                    val detail = if (code != null) "Máy chủ trả về HTTP $code." else "Tin nhắn và lời mời chưa được tải."
                     setRows(
                         R.id.rvInboxList,
-                        listOf(
-                            UiRow(
-                                "Không tải được hộp thư",
-                                "Máy chủ trả về HTTP ${if (!messageResponse.isSuccessful) messageResponse.code() else interviewResponse.code()}."
-                            )
-                        )
+                        listOf(UiRow("Không tải được hộp thư", detail))
                     )
                     return@launch
                 }
 
-                val messages = messageResponse.body().orEmpty()
+                val messages = if (messagesOk) messageResponse?.body().orEmpty() else emptyList()
                 val entries = mutableListOf<InboxEntry>()
                 messages.groupBy { message ->
                     if (message.senderId == userId) message.receiverId else message.senderId
@@ -1669,7 +1721,8 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                interviewResponse.body().orEmpty().forEach { interview ->
+                val interviews = if (interviewsOk) interviewResponse?.body().orEmpty() else emptyList()
+                interviews.forEach { interview ->
                     val isOffer = !interview.salaryOffer.isNullOrBlank()
                     val partnerId = if (recruiterMode) interview.creatorId else interview.recruiterId
                     val partnerName = if (recruiterMode) {
@@ -1793,7 +1846,7 @@ class MainActivity : AppCompatActivity() {
             val matchesFilter = when (inboxFilter) {
                 InboxFilter.ALL -> true
                 InboxFilter.UNREAD -> entry.unreadCount > 0
-                InboxFilter.INTERVIEW -> entry.kind == InboxKind.INTERVIEW
+                InboxFilter.INTERVIEW -> entry.kind == InboxKind.INTERVIEW || entry.kind == InboxKind.OFFER
                 InboxFilter.OFFER -> entry.kind == InboxKind.OFFER
             }
             matchesFilter && (
@@ -2000,7 +2053,7 @@ class MainActivity : AppCompatActivity() {
             while (isActive && currentLayout == R.layout.activity_chat_detail) {
                 delay(3_000L)
                 if (currentLayout == R.layout.activity_chat_detail) {
-                    loadChatMessages(silent = true)
+                    fetchAndRenderChatMessages(silent = true)
                 }
             }
         }
@@ -2012,6 +2065,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadChatMessages(silent: Boolean = false) {
+        lifecycleScope.launch {
+            fetchAndRenderChatMessages(silent)
+        }
+    }
+
+    private suspend fun fetchAndRenderChatMessages(silent: Boolean) {
         val userId = currentUserId
         val partnerId = chatPartnerId
         if (userId == null || partnerId == null) {
@@ -2023,57 +2082,64 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        lifecycleScope.launch {
-            try {
-                val response = DevSpotApiClient.service.getUserMessages(userId)
-                if (isFinishing || isDestroyed ||
-                    currentLayout != R.layout.activity_chat_detail ||
-                    currentUserId != userId ||
-                    chatPartnerId != partnerId
-                ) {
-                    return@launch
-                }
-                if (!response.isSuccessful) {
-                    if (!silent) {
-                        findViewById<TextView>(R.id.tvChatStatus)?.text =
-                            "Không tải được tin nhắn (HTTP ${response.code()})."
-                    }
-                    return@launch
-                }
-                val bubbles = response.body().orEmpty()
-                    .filter { (it.senderId == userId && it.receiverId == partnerId) ||
-                        (it.senderId == partnerId && it.receiverId == userId) }
-                    .sortedBy { it.sentAt.orEmpty() }
-                    .map { message ->
-                        val mine = message.senderId == userId
-                        ChatBubbleItem(
-                            senderName = if (mine) "Bạn" else chatPartnerName,
-                            content = message.content,
-                            isMine = mine
-                        )
-                    }
-                val rv = findViewById<RecyclerView>(R.id.rvChatMessages)
-                val existingAdapter = rv?.adapter as? ChatMessagesAdapter
-                if (existingAdapter == null) {
-                    rv?.adapter = ChatMessagesAdapter(this@MainActivity, bubbles)
-                    if (bubbles.isNotEmpty()) {
-                        rv?.scrollToPosition(bubbles.lastIndex)
-                    }
-                } else if (existingAdapter.replaceMessagesIfChanged(bubbles) && bubbles.isNotEmpty()) {
-                    rv.scrollToPosition(bubbles.lastIndex)
-                }
-                findViewById<TextView>(R.id.tvChatEmpty)?.visibility =
-                    if (bubbles.isEmpty()) View.VISIBLE else View.GONE
-                findViewById<TextView>(R.id.tvChatStatus)?.text = "Tin nhắn đã đồng bộ với máy chủ."
-            } catch (_: Exception) {
-                if (!silent && !isFinishing && !isDestroyed &&
-                    currentLayout == R.layout.activity_chat_detail &&
-                    currentUserId == userId &&
-                    chatPartnerId == partnerId
-                ) {
+        try {
+            val response = DevSpotApiClient.service.getUserMessages(userId)
+            if (isFinishing || isDestroyed ||
+                currentLayout != R.layout.activity_chat_detail ||
+                currentUserId != userId ||
+                chatPartnerId != partnerId
+            ) {
+                return
+            }
+            if (!response.isSuccessful) {
+                if (!silent) {
                     findViewById<TextView>(R.id.tvChatStatus)?.text =
-                        "Không kết nối được máy chủ. Tin nhắn chưa được tải."
+                        "Không tải được tin nhắn (HTTP ${response.code()})."
                 }
+                return
+            }
+            val conversation = response.body().orEmpty()
+                .filter { (it.senderId == userId && it.receiverId == partnerId) ||
+                    (it.senderId == partnerId && it.receiverId == userId) }
+            val hasUnreadIncoming = conversation.any {
+                it.senderId == partnerId && it.receiverId == userId && !it.isRead
+            }
+            if (hasUnreadIncoming) {
+                runCatching { DevSpotApiClient.service.markMessagesRead(userId, partnerId) }
+            }
+            val bubbles = conversation
+                .sortedBy { it.sentAt.orEmpty() }
+                .map { message ->
+                    val mine = message.senderId == userId
+                    ChatBubbleItem(
+                        senderName = if (mine) "Bạn" else chatPartnerName,
+                        content = message.content,
+                        isMine = mine
+                    )
+                }
+            val rv = findViewById<RecyclerView>(R.id.rvChatMessages)
+            val existingAdapter = rv?.adapter as? ChatMessagesAdapter
+            if (existingAdapter == null) {
+                rv?.adapter = ChatMessagesAdapter(this@MainActivity, bubbles)
+                if (bubbles.isNotEmpty()) {
+                    rv?.scrollToPosition(bubbles.lastIndex)
+                }
+            } else if (existingAdapter.replaceMessagesIfChanged(bubbles) && bubbles.isNotEmpty()) {
+                rv.scrollToPosition(bubbles.lastIndex)
+            }
+            findViewById<TextView>(R.id.tvChatEmpty)?.visibility =
+                if (bubbles.isEmpty()) View.VISIBLE else View.GONE
+            findViewById<TextView>(R.id.tvChatStatus)?.text = "Tin nhắn đã đồng bộ với máy chủ."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (!silent && !isFinishing && !isDestroyed &&
+                currentLayout == R.layout.activity_chat_detail &&
+                currentUserId == userId &&
+                chatPartnerId == partnerId
+            ) {
+                findViewById<TextView>(R.id.tvChatStatus)?.text =
+                    "Không kết nối được máy chủ. Tin nhắn chưa được tải."
             }
         }
     }
@@ -2103,7 +2169,13 @@ class MainActivity : AppCompatActivity() {
         view.setUseDataConnection(true)
         view.setTileSource(devSpotTileSource())
         view.setMultiTouchControls(true)
-        val deviceLoc = if (hasLocationPermission()) lastVerifiedLocation ?: lastKnownLocation() else null
+        val deviceLoc = if (isManualLocation) {
+            lastVerifiedLocation
+        } else if (hasLocationPermission()) {
+            lastVerifiedLocation ?: lastKnownLocation()
+        } else {
+            null
+        }
         val initialCenter = deviceLoc?.let { GeoPoint(it.latitude, it.longitude) } ?: GeoPoint(16.0759, 108.1534)
         view.controller.setZoom(15.0)
         view.controller.setCenter(initialCenter)
@@ -2122,7 +2194,7 @@ class MainActivity : AppCompatActivity() {
             title = "Vị trí dự án đã chọn"
             snippet = "Ghim dự án"
             icon = projectPinIcon(view, isNew = false, isOwnedByCurrentUser = true)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
         }
 
         fun refreshSelection() {
@@ -2349,7 +2421,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 icon = currentLocationPinIcon(view)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
             currentLocationMarker = locMarker
             view.overlays.add(locMarker)
@@ -2365,7 +2437,7 @@ class MainActivity : AppCompatActivity() {
                 title = repairMojibake(pin.item.title)
                 snippet = repairMojibake(pin.item.description)
                 icon = projectPinIcon(view, false)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 setOnMarkerClickListener { _, _ ->
                     showMapPinActions(pin.item)
                     true
@@ -2418,11 +2490,14 @@ class MainActivity : AppCompatActivity() {
                 val visibleProjects = projects.filter {
                     it.latitude != null && it.longitude != null && isCleanProject(it)
                 }
+                val visibleCreators = creators.filter {
+                    it.latitude != null && it.longitude != null
+                }
                 cachedApiProjects = visibleProjects
                 if (creators.isNotEmpty()) {
                     cachedApiCreators = creators
                 }
-                val totalProjectsCount = (visibleProjects.size + demoProjects.size).coerceAtLeast(visibleProjects.size)
+                val totalProjectsCount = if (visibleProjects.isNotEmpty()) visibleProjects.size else demoProjects.size
                 val totalCreatorsCount = if (creators.isNotEmpty()) creators.size else demoCreators.size
                 findViewById<TextView>(R.id.tvTalentCount)?.text =
                     "$totalProjectsCount Đồ án & $totalCreatorsCount ứng viên sẵn sàng"
@@ -2431,14 +2506,16 @@ class MainActivity : AppCompatActivity() {
                 if (focusedProject != null) {
                     didFocusPendingProject = true
                     val focusPoint = GeoPoint(focusedProject.latitude!!, focusedProject.longitude!!)
-                    currentMapCenter = focusPoint
                     view.controller.setZoom(16.5)
                     view.controller.setCenter(focusPoint)
                     findViewById<TextView>(R.id.tvLocationStatus)?.text =
                         "Đang xem ghim mới màu vàng: ${focusedProject.title}"
                     pendingMapFocusProjectId = null
                 }
-                val apiTitleSet = visibleProjects.map { repairMojibake(it.title).trim().lowercase() }.toSet()
+                val apiTitleSet = (
+                    visibleProjects.map { repairMojibake(it.title).trim().lowercase() } +
+                        visibleCreators.map { repairMojibake(it.fullName).trim().lowercase() }
+                    ).toSet()
                 val duplicateDemoMarkers = mapMarkers.filter { marker ->
                     marker.title.orEmpty().trim().lowercase() in apiTitleSet
                 }
@@ -2447,18 +2524,48 @@ class MainActivity : AppCompatActivity() {
                     view.overlays.removeAll(duplicateDemoMarkers.toSet())
                 }
                 visibleProjects.forEach { project ->
+                    val taglineText = project.tagline?.let(::repairMojibake)?.trim().orEmpty()
+                    val descText = project.description?.let(::repairMojibake)?.trim().orEmpty()
+                    val combinedInfo = listOf(taglineText, descText)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(" • ")
                     val marker = Marker(view).apply {
                         position = GeoPoint(project.latitude!!, project.longitude!!)
                         title = repairMojibake(project.title)
-                        snippet = "DỰ ÁN • ${repairMojibake(project.tagline ?: project.description ?: "Creator")}"
+                        snippet = "DỰ ÁN • ${combinedInfo.ifBlank { "Creator" }}"
                         icon = projectPinIcon(
                             view,
                             isNew = project.projectId == focusedProject?.projectId,
                             isOwnedByCurrentUser = project.creatorId == currentUserId
                         )
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         setOnMarkerClickListener { _, _ ->
                             showApiProjectPinActions(project)
+                            true
+                        }
+                    }
+                    mapMarkers.add(marker)
+                    view.overlays.add(marker)
+                }
+                visibleCreators.forEach { creator ->
+                    val creatorSummary = listOfNotNull(
+                        creator.headline?.let(::repairMojibake)?.trim(),
+                        creator.skills?.let(::repairMojibake)?.trim(),
+                        creator.school?.let(::repairMojibake)?.trim()
+                    ).filter { it.isNotBlank() }.joinToString(" • ")
+                    val marker = Marker(view).apply {
+                        position = GeoPoint(creator.latitude!!, creator.longitude!!)
+                        title = repairMojibake(creator.fullName)
+                        snippet = "CREATOR • ${creatorSummary.ifBlank { "Creator trên DevSpot" }}"
+                        icon = projectPinIcon(
+                            view,
+                            isNew = false,
+                            isOwnedByCurrentUser = creator.userId == currentUserId
+                        )
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        setOnMarkerClickListener { _, _ ->
+                            showMapCreatorActions(creator)
                             true
                         }
                     }
@@ -2667,7 +2774,9 @@ class MainActivity : AppCompatActivity() {
             Location.distanceBetween(currentMapCenter.latitude, currentMapCenter.longitude, lat, lon, distanceBuf)
             val dist = distanceBuf[0]
             val title = repairMojibake(project.title)
-            val desc = repairMojibake(project.tagline ?: project.description.orEmpty())
+            val taglineText = project.tagline?.let(::repairMojibake)?.trim().orEmpty()
+            val descText = project.description?.let(::repairMojibake)?.trim().orEmpty()
+            val desc = listOf(taglineText, descText).filter { it.isNotBlank() }.distinct().joinToString(" • ")
             if (dist <= maxDistanceMeters && matchesFilters(title, desc)) {
                 seenKeys.add("project:${title.trim().lowercase()}")
                 scanned.add(
@@ -2868,7 +2977,6 @@ class MainActivity : AppCompatActivity() {
         fun focusOnMap(item: ScannedRadarItem) {
             dialog.dismiss()
             val targetPoint = GeoPoint(item.latitude, item.longitude)
-            currentMapCenter = targetPoint
             mapView?.let { mv ->
                 mv.controller.stopAnimation(false)
                 mv.controller.animateTo(targetPoint, 16.5, 450L)
@@ -3792,6 +3900,9 @@ class MainActivity : AppCompatActivity() {
                     openChatWith(creator.userId, fullName, "Bắt đầu cuộc trò chuyện trên DevSpot.")
                 }
             }
+            .setNeutralButton("Xem hồ sơ") { _, _ ->
+                showCreatorProfile(creatorDtoToDemoCreator(creator), creator.userId)
+            }
             .setNegativeButton("Đóng", null)
         dialog.show()
     }
@@ -4264,8 +4375,14 @@ class MainActivity : AppCompatActivity() {
             ).joinToString("\n")
             findViewById<TextView>(R.id.tvTechStack)?.text =
                 techAndLinks.ifBlank { "Chưa cập nhật công nghệ / liên kết." }
-            findViewById<Button>(R.id.btnActionInvite)?.text =
-                if (recruiterMode) "⚡ GỬI LỜI MỜI PHỎNG VẤN TRỰC TIẾP" else "✦ ĐÁNH GIÁ DỰ ÁN"
+            val isOwnProject = !recruiterMode && project.creatorId == currentUserId
+            findViewById<View>(R.id.btnBookmark)?.visibility = if (recruiterMode) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.btnFollowCreator)?.visibility = if (isOwnProject) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.btnWriteReview)?.visibility = if (isOwnProject) View.GONE else View.VISIBLE
+            findViewById<Button>(R.id.btnActionInvite)?.apply {
+                visibility = if (isOwnProject) View.GONE else View.VISIBLE
+                text = if (recruiterMode) "⚡ GỬI LỜI MỜI PHỎNG VẤN TRỰC TIẾP" else "✦ ĐÁNH GIÁ DỰ ÁN"
+            }
             return
         }
         val creator = findDemoCreator(selectedDemoProject.creatorId) ?: return
@@ -4276,8 +4393,13 @@ class MainActivity : AppCompatActivity() {
             "Tác giả: ${creator.name} • ${creator.school}"
         findViewById<TextView>(R.id.tvDescription)?.text = selectedDemoProject.description
         findViewById<TextView>(R.id.tvTechStack)?.text = selectedDemoProject.techStack
-        findViewById<Button>(R.id.btnActionInvite)?.text =
-            if (recruiterMode) "⚡ GỬI LỜI MỜI PHỎNG VẤN TRỰC TIẾP" else "✦ ĐÁNH GIÁ DỰ ÁN"
+        findViewById<View>(R.id.btnBookmark)?.visibility = if (recruiterMode) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.btnFollowCreator)?.visibility = View.VISIBLE
+        findViewById<View>(R.id.btnWriteReview)?.visibility = View.VISIBLE
+        findViewById<Button>(R.id.btnActionInvite)?.apply {
+            visibility = View.VISIBLE
+            text = if (recruiterMode) "⚡ GỬI LỜI MỜI PHỎNG VẤN TRỰC TIẾP" else "✦ ĐÁNH GIÁ DỰ ÁN"
+        }
     }
 
     private fun updatePublicCreatorProfile() {
@@ -4498,7 +4620,14 @@ class MainActivity : AppCompatActivity() {
         val acceptBtn = findViewById<Button>(R.id.btnAcceptInterview)
         val proposeBtn = findViewById<Button>(R.id.btnProposeInterview)
         val declineBtn = findViewById<Button>(R.id.btnDeclineInterview)
-        val canRespond = !recruiterMode && (status == "Pending" || status == "Proposed")
+        val alternativeInput = findViewById<EditText>(R.id.etAlternativeTime)
+        val creatorCanRespond = !recruiterMode && (status == "Pending" || status == "Proposed")
+        val recruiterCanRespondProposed = recruiterMode && status == "Proposed"
+        val recruiterCanCancel = recruiterMode && (status == "Pending" || status == "Accepted")
+
+        alternativeInput?.visibility = if (creatorCanRespond) View.VISIBLE else View.GONE
+        proposeBtn?.visibility = if (recruiterMode) View.GONE else View.VISIBLE
+
         when (status) {
             "Accepted" -> {
                 acceptBtn?.apply {
@@ -4512,9 +4641,9 @@ class MainActivity : AppCompatActivity() {
                     text = "ĐỀ XUẤT LỊCH KHÁC"
                 }
                 declineBtn?.apply {
-                    isEnabled = false
-                    alpha = 0.55f
-                    text = "TỪ CHỐI LỜI MỜI"
+                    isEnabled = recruiterCanCancel
+                    alpha = if (recruiterCanCancel) 1f else 0.55f
+                    text = if (recruiterMode) "HỦY LỊCH PHỎNG VẤN" else "TỪ CHỐI LỜI MỜI"
                 }
             }
             "Declined" -> {
@@ -4535,20 +4664,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "Proposed" -> {
+                val canAcceptOrDecline = creatorCanRespond || recruiterCanRespondProposed
                 acceptBtn?.apply {
-                    isEnabled = canRespond
-                    alpha = if (canRespond) 1f else 0.55f
-                    text = "CHẤP NHẬN LỊCH"
+                    isEnabled = canAcceptOrDecline
+                    alpha = if (canAcceptOrDecline) 1f else 0.55f
+                    text = if (recruiterMode) "CHẤP NHẬN LỊCH ĐỀ XUẤT" else "CHẤP NHẬN LỊCH"
                 }
                 proposeBtn?.apply {
-                    isEnabled = canRespond
-                    alpha = if (canRespond) 1f else 0.55f
+                    isEnabled = creatorCanRespond
+                    alpha = if (creatorCanRespond) 1f else 0.55f
                     text = "✓ ĐÃ ĐỀ XUẤT LỊCH KHÁC"
                 }
                 declineBtn?.apply {
-                    isEnabled = canRespond
-                    alpha = if (canRespond) 1f else 0.55f
-                    text = "TỪ CHỐI LỜI MỜI"
+                    isEnabled = canAcceptOrDecline
+                    alpha = if (canAcceptOrDecline) 1f else 0.55f
+                    text = if (recruiterMode) "TỪ CHỐI ĐỀ XUẤT" else "TỪ CHỐI LỜI MỜI"
                 }
             }
             "Cancelled" -> {
@@ -4565,24 +4695,24 @@ class MainActivity : AppCompatActivity() {
                 declineBtn?.apply {
                     isEnabled = false
                     alpha = 0.55f
-                    text = "TỪ CHỐI LỜI MỜI"
+                    text = "ĐÃ HỦY LỜI MỜI"
                 }
             }
             else -> {
                 acceptBtn?.apply {
-                    isEnabled = canRespond
-                    alpha = if (canRespond) 1f else 0.55f
-                    text = "CHẤP NHẬN LỊCH"
+                    isEnabled = creatorCanRespond
+                    alpha = if (creatorCanRespond) 1f else 0.55f
+                    text = if (recruiterMode) "ĐANG CHỜ ỨNG VIÊN PHẢN HỒI" else "CHẤP NHẬN LỊCH"
                 }
                 proposeBtn?.apply {
-                    isEnabled = canRespond
-                    alpha = if (canRespond) 1f else 0.55f
+                    isEnabled = creatorCanRespond
+                    alpha = if (creatorCanRespond) 1f else 0.55f
                     text = "ĐỀ XUẤT LỊCH KHÁC"
                 }
                 declineBtn?.apply {
-                    isEnabled = canRespond
-                    alpha = if (canRespond) 1f else 0.55f
-                    text = "TỪ CHỐI LỜI MỜI"
+                    isEnabled = creatorCanRespond || recruiterCanCancel
+                    alpha = if (creatorCanRespond || recruiterCanCancel) 1f else 0.55f
+                    text = if (recruiterMode) "HỦY LỊCH PHỎNG VẤN" else "TỪ CHỐI LỜI MỜI"
                 }
             }
         }
@@ -4870,6 +5000,24 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Vui lòng chọn ngày và giờ phỏng vấn hợp lệ (từ hiện tại trở đi).", Toast.LENGTH_LONG).show()
             return
         }
+        val locationInput = findViewById<EditText>(R.id.etLocation)
+        val salaryInput = findViewById<EditText>(R.id.etSalaryOffer)
+        val noteInput = findViewById<EditText>(R.id.etInviteNote)
+        val locationVal = locationInput.text.toString().trim()
+        val salaryVal = salaryInput.text.toString().trim()
+        val noteVal = noteInput.text.toString().trim()
+        if (locationVal.length > 300) {
+            locationInput.error = "Địa điểm tối đa 300 ký tự"
+            return
+        }
+        if (salaryVal.length > 100) {
+            salaryInput.error = "Mức lương tối đa 100 ký tự"
+            return
+        }
+        if (noteVal.length > 2000) {
+            noteInput.error = "Ghi chú tối đa 2000 ký tự"
+            return
+        }
         val scheduledAt = scheduledDateTime.format(
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
         )
@@ -4882,9 +5030,9 @@ class MainActivity : AppCompatActivity() {
                     creatorId = creatorId,
                     projectId = selectedProject?.projectId,
                     scheduledAt = scheduledAt,
-                    location = findViewById<EditText>(R.id.etLocation).text.toString().trim().ifEmpty { null },
-                    salaryOffer = findViewById<EditText>(R.id.etSalaryOffer).text.toString().trim().ifEmpty { null },
-                    note = findViewById<EditText>(R.id.etInviteNote).text.toString().trim().ifEmpty { null }
+                    location = locationVal.ifEmpty { null },
+                    salaryOffer = salaryVal.ifEmpty { null },
+                    note = noteVal.ifEmpty { null }
                 )
                 val response = DevSpotApiClient.service.createInterview(
                     request
@@ -5099,8 +5247,8 @@ class MainActivity : AppCompatActivity() {
                     saveUserProfile(newProfile)
                     restoreManualLocation()
 
-                    Toast.makeText(this@MainActivity, "Tạo tài khoản thành công! Mời bạn nhập thông tin hồ sơ mới.", Toast.LENGTH_LONG).show()
-                    showScreen(R.layout.fragment_edit_profile, addToHistory = false)
+                    Toast.makeText(this@MainActivity, "Tạo tài khoản thành công! Chào mừng đến với DevSpot.", Toast.LENGTH_LONG).show()
+                    openHome()
                 } else {
                     feedback.text = when (response.code()) {
                         400 -> "Thông tin đăng ký chưa hợp lệ. Hãy kiểm tra lại các trường."
@@ -6760,6 +6908,22 @@ class MainActivity : AppCompatActivity() {
                 titleInput.error = "Tên dự án không được để trống"
                 return@setOnClickListener
             }
+            if (newTitle.length > 200) {
+                titleInput.error = "Tên dự án tối đa 200 ký tự"
+                return@setOnClickListener
+            }
+            if (newTagline != null && newTagline.length > 128) {
+                taglineInput.error = "Mô tả ngắn tối đa 128 ký tự"
+                return@setOnClickListener
+            }
+            if (newRepo != null && newRepo.length > 500) {
+                repoInput.error = "Liên kết GitHub tối đa 500 ký tự"
+                return@setOnClickListener
+            }
+            if (newDemo != null && newDemo.length > 500) {
+                demoInput.error = "Liên kết Demo tối đa 500 ký tự"
+                return@setOnClickListener
+            }
 
             btnSave.isEnabled = false
             btnCancel.isEnabled = false
@@ -6770,6 +6934,7 @@ class MainActivity : AppCompatActivity() {
                     val finalCoverImageUrl: String? = when {
                         pickedNewImageUri != null -> {
                             val uploadResult = uploadProjectImageUri(pickedNewImageUri!!)
+                            if (isFinishing || isDestroyed || currentUserId != creatorId) return@launch
                             if (uploadResult.isFailure) {
                                 Toast.makeText(
                                     this@MainActivity,
@@ -6787,6 +6952,7 @@ class MainActivity : AppCompatActivity() {
                         else -> project.coverImageUrl
                     }
 
+                    if (isFinishing || isDestroyed || currentUserId != creatorId) return@launch
                     btnSave.text = "Đang lưu..."
                     val response = DevSpotApiClient.service.updateProject(
                         project.projectId,
@@ -6805,6 +6971,7 @@ class MainActivity : AppCompatActivity() {
                             status = project.status
                         )
                     )
+                    if (isFinishing || isDestroyed || currentUserId != creatorId) return@launch
                     if (response.isSuccessful) {
                         val updatedProject = project.copy(
                             title = newTitle,
@@ -6818,7 +6985,7 @@ class MainActivity : AppCompatActivity() {
                         cachedApiProjects = cachedApiProjects.map {
                             if (it.projectId == updatedProject.projectId) updatedProject else it
                         }
-                        dialog.dismiss()
+                        if (dialog.isShowing) dialog.dismiss()
                         if (!isFinishing && !isDestroyed && currentLayout == R.layout.activity_project_detail) {
                             updateProjectDetailFromSelection()
                             updateProjectBookmarkButton()
@@ -6835,6 +7002,8 @@ class MainActivity : AppCompatActivity() {
                         btnCancel.isEnabled = true
                         btnSave.text = "Lưu thay đổi"
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     if (!isFinishing && !isDestroyed) {
                         Toast.makeText(this@MainActivity, "Không kết nối được máy chủ.", Toast.LENGTH_LONG).show()
@@ -6896,9 +7065,14 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun currentProjectCommentKey(): String =
-        selectedApiProject?.let { "api-${it.projectId}" }
-            ?: selectedDemoProject.title
+    private fun currentProjectCommentKey(): String {
+        selectedApiProject?.let { return "api-${it.projectId}" }
+        val demoTitle = selectedDemoProject.title
+        cachedApiProjects.firstOrNull {
+            repairMojibake(it.title).equals(demoTitle, ignoreCase = true)
+        }?.let { return "api-${it.projectId}" }
+        return demoTitle.replace("/", "-")
+    }
 
     private fun feedbackCacheKey(projectKey: String): String =
         "${currentUserId ?: 0}:$projectKey"
@@ -7358,9 +7532,17 @@ class MainActivity : AppCompatActivity() {
         inboxSearchQuery = ""
         mapSearchQuery = ""
         selectedRadarTechFilter = ""
+        selectedRadarRadius = 5
         isRadarRadiusFilterActive = false
         pendingShowRadarScanResults = false
         pendingMapFocusProjectId = null
+        currentMapCenter = GeoPoint(DEFAULT_DANANG_LAT, DEFAULT_DANANG_LON)
+        selectedDemoCreator = demoCreators.first()
+        selectedDemoProject = demoProjects.first()
+        locationVerificationPending = false
+        projectPinLocationPending = false
+        selectedPrivacyRadioId = null
+        pendingScreenshotCallback = null
         cachedApiProjects = emptyList()
         cachedApiCreators = emptyList()
         selectedScreenshotUri = null
@@ -7397,6 +7579,9 @@ class MainActivity : AppCompatActivity() {
         outState.putString(STATE_SELECTED_INTERVIEW_STATUS, selectedInterviewStatus)
         selectedInterviewCreatorId?.let { outState.putInt(STATE_SELECTED_INTERVIEW_CREATOR_ID, it) }
         selectedInterviewCreatorName?.let { outState.putString(STATE_SELECTED_INTERVIEW_CREATOR_NAME, it) }
+        selectedInterviewCreatorDescription?.let { outState.putString(STATE_SELECTED_INTERVIEW_CREATOR_DESC, it) }
+        selectedInterviewRecruiterId?.let { outState.putInt(STATE_SELECTED_INTERVIEW_RECRUITER_ID, it) }
+        selectedInterviewRecruiterName?.let { outState.putString(STATE_SELECTED_INTERVIEW_RECRUITER_NAME, it) }
         selectedInterviewProjectTitle?.let { outState.putString(STATE_SELECTED_INTERVIEW_PROJECT_TITLE, it) }
     }
 
@@ -7416,6 +7601,11 @@ class MainActivity : AppCompatActivity() {
             selectedInterviewCreatorId = savedInstanceState.getInt(STATE_SELECTED_INTERVIEW_CREATOR_ID)
         }
         selectedInterviewCreatorName = savedInstanceState.getString(STATE_SELECTED_INTERVIEW_CREATOR_NAME)
+        selectedInterviewCreatorDescription = savedInstanceState.getString(STATE_SELECTED_INTERVIEW_CREATOR_DESC)
+        if (savedInstanceState.containsKey(STATE_SELECTED_INTERVIEW_RECRUITER_ID)) {
+            selectedInterviewRecruiterId = savedInstanceState.getInt(STATE_SELECTED_INTERVIEW_RECRUITER_ID)
+        }
+        selectedInterviewRecruiterName = savedInstanceState.getString(STATE_SELECTED_INTERVIEW_RECRUITER_NAME)
         selectedInterviewProjectTitle = savedInstanceState.getString(STATE_SELECTED_INTERVIEW_PROJECT_TITLE)
     }
 
@@ -7427,7 +7617,10 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     try {
                         val response = DevSpotApiClient.service.getProjectDetail(projectId)
-                        if (response.isSuccessful && currentLayout == R.layout.activity_project_detail) {
+                        if (!isFinishing && !isDestroyed &&
+                            response.isSuccessful &&
+                            currentLayout == R.layout.activity_project_detail
+                        ) {
                             selectedApiProject = response.body()
                             updateProjectDetailFromSelection()
                             updateProjectBookmarkButton()
@@ -7436,6 +7629,8 @@ class MainActivity : AppCompatActivity() {
                             renderProjectReviews()
                             renderProjectComments()
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                     }
                 }
@@ -7445,7 +7640,8 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 try {
                     val response = DevSpotApiClient.service.getCreatorById(creatorId)
-                    if (response.isSuccessful &&
+                    if (!isFinishing && !isDestroyed &&
+                        response.isSuccessful &&
                         currentLayout == R.layout.activity_creator_public_profile &&
                         selectedApiCreatorId == creatorId
                     ) {
@@ -7455,6 +7651,48 @@ class MainActivity : AppCompatActivity() {
                         updatePublicCreatorProfile()
                         loadPublicCreatorProjects()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+        } else if (currentLayout == R.layout.activity_interview_response && selectedInterviewId != null) {
+            val interviewId = selectedInterviewId ?: return
+            lifecycleScope.launch {
+                try {
+                    val response = DevSpotApiClient.service.getInterviewById(interviewId)
+                    if (!isFinishing && !isDestroyed &&
+                        response.isSuccessful &&
+                        currentLayout == R.layout.activity_interview_response &&
+                        selectedInterviewId == interviewId
+                    ) {
+                        response.body()?.let { interview ->
+                            selectedInterviewStatus = interview.safeStatus
+                            selectedInterviewCreatorId = interview.creatorId
+                            selectedInterviewCreatorName = interview.creatorName
+                            selectedInterviewRecruiterId = interview.recruiterId
+                            selectedInterviewRecruiterName = interview.recruiterName
+                            selectedInterviewProjectTitle = interview.projectTitle
+                            val partnerName = if (recruiterMode) {
+                                interview.creatorName ?: "Ứng viên #${interview.creatorId}"
+                            } else {
+                                interview.recruiterName ?: "Nhà tuyển dụng #${interview.recruiterId}"
+                            }
+                            val status = interview.safeStatus
+                            findViewById<TextView>(R.id.tvInterviewDetails)?.text = listOfNotNull(
+                                partnerName,
+                                interview.projectTitle?.let { "Dự án: $it" },
+                                interviewStatusLabel(status),
+                                interview.scheduledAt?.let { "Thời gian: $it" },
+                                interview.location?.let { "Địa điểm: $it" },
+                                interview.salaryOffer?.let { "Đề xuất: $it" },
+                                interview.note?.let { "Ghi chú: $it" }
+                            ).joinToString("\n")
+                            updateInterviewActionButtons(status)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                 }
             }
@@ -7517,6 +7755,9 @@ class MainActivity : AppCompatActivity() {
         const val STATE_SELECTED_INTERVIEW_STATUS = "state_selected_interview_status"
         const val STATE_SELECTED_INTERVIEW_CREATOR_ID = "state_selected_interview_creator_id"
         const val STATE_SELECTED_INTERVIEW_CREATOR_NAME = "state_selected_interview_creator_name"
+        const val STATE_SELECTED_INTERVIEW_CREATOR_DESC = "state_selected_interview_creator_desc"
+        const val STATE_SELECTED_INTERVIEW_RECRUITER_ID = "state_selected_interview_recruiter_id"
+        const val STATE_SELECTED_INTERVIEW_RECRUITER_NAME = "state_selected_interview_recruiter_name"
         const val STATE_SELECTED_INTERVIEW_PROJECT_TITLE = "state_selected_interview_project_title"
         const val SPLASH_DURATION_MS = 1_500L
         const val SAVED_ITEMS_PREFERENCES = "devspot_saved_items"
