@@ -1293,15 +1293,11 @@ app.MapPut("/api/interviews/{id:int}/status", async (
 }).WithName("UpdateInterviewStatus");
 
 app.MapGet("/api/projects", async (
-    HttpContext httpContext,
     IConfiguration configuration,
     CancellationToken cancellationToken) =>
 {
     var connectionString = configuration.GetConnectionString("DevSpot");
     if (string.IsNullOrWhiteSpace(connectionString)) return Results.Problem("Database not configured.", statusCode: 503);
-
-    var caller = DevSpotSessionToken.TryValidate(httpContext, configuration);
-    var callerId = caller?.UserId ?? -1;
 
     try
     {
@@ -1311,12 +1307,7 @@ app.MapGet("/api/projects", async (
             """
             SELECT p.ProjectId, p.CreatorId, p.Title, p.Tagline, p.Description,
                    p.RepositoryUrl, p.DemoUrl, p.CoverImageUrl, p.Location,
-                   CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Area'
-                        THEN CAST(ROUND(p.Latitude, 2) AS DECIMAL(9,6))
-                        ELSE p.Latitude END AS Latitude,
-                   CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Area'
-                        THEN CAST(ROUND(p.Longitude, 2) AS DECIMAL(9,6))
-                        ELSE p.Longitude END AS Longitude,
+                   p.Latitude, p.Longitude,
                    p.LocationPrivacy, p.Status, p.CreatedAt
             FROM dbo.Projects AS p
             INNER JOIN dbo.Users AS u ON u.UserId = p.CreatorId
@@ -1326,7 +1317,6 @@ app.MapGet("/api/projects", async (
             ORDER BY p.CreatedAt DESC
             """,
             connection);
-        command.Parameters.Add("@CallerId", System.Data.SqlDbType.Int).Value = callerId;
 
         var projects = new List<ProjectDto>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -1365,10 +1355,8 @@ app.MapGet("/api/projects/creator/{creatorId:int}", async (
                    CASE WHEN @IsOwner = 0 AND p.LocationPrivacy = 'Hidden' THEN NULL
                         ELSE p.Location END AS Location,
                    CASE WHEN @IsOwner = 0 AND p.LocationPrivacy = 'Hidden' THEN NULL
-                        WHEN @IsOwner = 0 AND p.LocationPrivacy = 'Area' THEN CAST(ROUND(p.Latitude, 2) AS DECIMAL(9,6))
                         ELSE p.Latitude END AS Latitude,
                    CASE WHEN @IsOwner = 0 AND p.LocationPrivacy = 'Hidden' THEN NULL
-                        WHEN @IsOwner = 0 AND p.LocationPrivacy = 'Area' THEN CAST(ROUND(p.Longitude, 2) AS DECIMAL(9,6))
                         ELSE p.Longitude END AS Longitude,
                    p.LocationPrivacy, p.Status, p.CreatedAt
             FROM dbo.Projects AS p
@@ -1419,10 +1407,8 @@ app.MapGet("/api/projects/{id:int}", async (
                    CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Hidden' THEN NULL
                         ELSE p.Location END AS Location,
                    CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Hidden' THEN NULL
-                        WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Area' THEN CAST(ROUND(p.Latitude, 2) AS DECIMAL(9,6))
                         ELSE p.Latitude END AS Latitude,
                    CASE WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Hidden' THEN NULL
-                        WHEN p.CreatorId <> @CallerId AND p.LocationPrivacy = 'Area' THEN CAST(ROUND(p.Longitude, 2) AS DECIMAL(9,6))
                         ELSE p.Longitude END AS Longitude,
                    p.LocationPrivacy, p.Status, p.CreatedAt
             FROM dbo.Projects AS p
@@ -2239,7 +2225,7 @@ internal static class ApiHelpers
         out string normalizedPrivacy,
         out string normalizedStatus)
     {
-        normalizedPrivacy = string.IsNullOrWhiteSpace(locationPrivacy) ? "Area" : locationPrivacy.Trim();
+        normalizedPrivacy = string.IsNullOrWhiteSpace(locationPrivacy) ? "Exact" : locationPrivacy.Trim();
         normalizedStatus = string.IsNullOrWhiteSpace(status) ? "Published" : status.Trim();
 
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
