@@ -257,6 +257,9 @@ interface DevSpotApi {
     @GET("api/interviews/user/{userId}")
     suspend fun getUserInterviews(@Path("userId") userId: Int): Response<List<InterviewDto>>
 
+    @GET("api/interviews/{id}")
+    suspend fun getInterviewById(@Path("id") id: Int): Response<InterviewDto>
+
     @POST("api/interviews")
     suspend fun createInterview(@Body request: CreateInterviewRequest): Response<InterviewDto>
 
