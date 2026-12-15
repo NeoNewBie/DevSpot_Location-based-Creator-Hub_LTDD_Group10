@@ -18,7 +18,7 @@
             android:layout_height="36dp"
             android:contentDescription="Quay lại"
             android:src="@android:drawable/ic_menu_revert"
-            android:tint="@color/text_main" />
+            app:tint="@color/text_main" />
 
         <TextView
             android:layout_width="match_parent"

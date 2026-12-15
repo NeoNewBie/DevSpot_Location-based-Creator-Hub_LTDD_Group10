@@ -48,7 +48,7 @@
                 android:background="#1A1A24"
                 android:padding="8dp"
                 android:src="@android:drawable/ic_menu_search"
-                android:tint="#00F3FF" />
+                app:tint="#00F3FF" />
 
             <ImageView
                 android:id="@+id/btnNewChat"
@@ -58,7 +58,7 @@
                 android:background="#1A1A24"
                 android:padding="8dp"
                 android:src="@android:drawable/ic_menu_add"
-                android:tint="#00FF66" />
+                app:tint="#00FF66" />
         </LinearLayout>
 
         <!-- Filter Chips (Tất cả, Chưa đọc, Đang phỏng vấn...) -->

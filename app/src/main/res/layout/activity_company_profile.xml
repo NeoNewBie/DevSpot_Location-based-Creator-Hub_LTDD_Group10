@@ -32,7 +32,7 @@
                     android:layout_height="36dp"
                     android:contentDescription="Quay lại"
                     android:src="@android:drawable/ic_menu_revert"
-                    android:tint="@color/text_main" />
+                    app:tint="@color/text_main" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -50,7 +50,7 @@
                     android:layout_height="36dp"
                     android:contentDescription="Chỉnh sửa công ty"
                     android:src="@android:drawable/ic_menu_edit"
-                    android:tint="@color/neon_green" />
+                    app:tint="@color/neon_green" />
 
                 <ImageView
                     android:id="@+id/btnCompanySettings"
@@ -60,7 +60,7 @@
                     android:contentDescription="Cài đặt hệ thống"
                     android:padding="6dp"
                     android:src="@android:drawable/ic_menu_preferences"
-                    android:tint="@color/text_main" />
+                    app:tint="@color/text_main" />
             </LinearLayout>
 
             <TextView

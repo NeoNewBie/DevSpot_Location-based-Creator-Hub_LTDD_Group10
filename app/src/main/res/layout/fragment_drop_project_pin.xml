@@ -26,7 +26,7 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@android:drawable/ic_menu_revert"
-                android:tint="#FFFFFF" />
+                app:tint="#FFFFFF" />
 
             <TextView
                 android:layout_width="0dp"
@@ -333,7 +333,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:src="@android:drawable/ic_menu_upload"
-                    android:tint="#00F3FF" />
+                    app:tint="#00F3FF" />
 
                 <TextView
                     android:id="@+id/tvScreenshotSelection"

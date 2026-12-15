@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0F0F15"
@@ -14,7 +15,7 @@
         android:layout_marginTop="8dp"
         android:layout_marginBottom="24dp"
         android:src="@android:drawable/ic_menu_revert"
-        android:tint="#FFFFFF" />
+        app:tint="#FFFFFF" />
 
     <!-- Tiêu đề chính -->
     <TextView
@@ -63,7 +64,7 @@
                     android:background="#2A2A35"
                     android:padding="8dp"
                     android:src="@android:drawable/ic_menu_edit"
-                    android:tint="#A0A0B0" />
+                    app:tint="#A0A0B0" />
 
                 <!-- Text Tiêu đề -->
                 <LinearLayout
@@ -98,7 +99,7 @@
                     android:layout_height="24dp"
                     android:layout_gravity="center_vertical"
                     android:src="@android:drawable/checkbox_on_background"
-                    android:tint="#00FF66"
+                    app:tint="#00FF66"
                     android:visibility="invisible" />
             </LinearLayout>
 
@@ -147,7 +148,7 @@
                 android:background="#1A1A24"
                 android:padding="8dp"
                 android:src="@android:drawable/ic_menu_search"
-                android:tint="#A0A0B0" />
+                app:tint="#A0A0B0" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -181,7 +182,7 @@
                 android:layout_height="24dp"
                 android:layout_gravity="center_vertical"
                 android:src="@android:drawable/checkbox_off_background"
-                android:tint="#555555" />
+                app:tint="#555555" />
         </LinearLayout>
 
         <TextView
@@ -231,7 +232,7 @@
             android:layout_height="20dp"
             android:layout_gravity="center_vertical"
             android:src="@android:drawable/ic_menu_mylocation"
-            android:tint="#00FF66" />
+            app:tint="#00FF66" />
 
         <LinearLayout
             android:layout_width="wrap_content"

@@ -24,7 +24,7 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@android:drawable/ic_menu_revert"
-                android:tint="#FFFFFF" />
+                app:tint="#FFFFFF" />
 
             <TextView
                 android:layout_width="0dp"
@@ -41,7 +41,7 @@
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:src="@android:drawable/ic_menu_save"
-                android:tint="#00F3FF" />
+                app:tint="#00F3FF" />
         </LinearLayout>
 
         <!-- Ảnh Demo / Screenshot -->
@@ -53,7 +53,7 @@
             android:background="#1A1A24"
             android:scaleType="centerCrop"
             android:src="@android:drawable/ic_menu_gallery"
-            android:tint="#2A2A35" />
+            app:tint="#2A2A35" />
 
         <!-- Tên Đồ án & Tác giả -->
         <TextView

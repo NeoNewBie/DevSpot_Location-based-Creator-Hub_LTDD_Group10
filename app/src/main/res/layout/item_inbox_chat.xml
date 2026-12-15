@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="12dp"
@@ -21,7 +22,7 @@
             android:background="#2A2A35"
             android:padding="8dp"
             android:src="@android:drawable/ic_menu_myplaces"
-            android:tint="#00FF66" />
+            app:tint="#00FF66" />
 
         <LinearLayout
             android:layout_width="0dp"

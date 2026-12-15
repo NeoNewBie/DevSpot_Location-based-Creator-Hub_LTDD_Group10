@@ -22,7 +22,7 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:src="@android:drawable/ic_menu_revert"
-            android:tint="#FFFFFF" />
+            app:tint="#FFFFFF" />
 
         <ImageView
             android:id="@+id/ivUserAvatar"
@@ -32,7 +32,7 @@
             android:background="#2A2A35"
             android:padding="6dp"
             android:src="@android:drawable/ic_menu_myplaces"
-            android:tint="#00F3FF" />
+            app:tint="#00F3FF" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -118,7 +118,7 @@
             android:layout_height="36dp"
             android:padding="6dp"
             android:src="@android:drawable/ic_menu_add"
-            android:tint="#A0A0B0" />
+            app:tint="#A0A0B0" />
 
         <!-- Ô nhập nội dung tin nhắn -->
         <EditText
@@ -144,7 +144,7 @@
             android:background="#00FF66"
             android:padding="8dp"
             android:src="@android:drawable/ic_menu_send"
-            android:tint="#000000" />
+            app:tint="#000000" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

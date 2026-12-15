@@ -86,7 +86,7 @@
             android:layout_width="64dp"
             android:layout_height="64dp"
             android:src="@android:drawable/ic_menu_save"
-            android:tint="#555555" />
+            app:tint="#555555" />
 
         <TextView
             android:id="@+id/tvSavedEmptyTitle"

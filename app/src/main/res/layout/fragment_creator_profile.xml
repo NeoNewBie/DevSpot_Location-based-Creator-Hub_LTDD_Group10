@@ -22,7 +22,7 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:src="@android:drawable/ic_menu_revert"
-            android:tint="#FFFFFF" />
+            app:tint="#FFFFFF" />
 
         <TextView
             android:layout_width="0dp"
@@ -39,7 +39,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:src="@android:drawable/ic_menu_preferences"
-            android:tint="#00F3FF" />
+            app:tint="#00F3FF" />
     </LinearLayout>
 
     <!-- 2. NỘI DUNG CUỘN HỒ SƠ (ScrollView) -->
@@ -74,7 +74,7 @@
                     android:background="#2A2A35"
                     android:padding="12dp"
                     android:src="@android:drawable/ic_menu_myplaces"
-                    android:tint="#00FF66" />
+                    app:tint="#00FF66" />
 
                 <TextView
                     android:id="@+id/tvProfileName"

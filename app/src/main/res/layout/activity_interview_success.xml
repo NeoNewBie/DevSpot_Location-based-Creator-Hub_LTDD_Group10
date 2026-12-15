@@ -18,7 +18,7 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:src="@android:drawable/ic_menu_revert"
-            android:tint="#FFFFFF" />
+            app:tint="#FFFFFF" />
 
         <!-- 2. THÔNG BÁO XÁC NHẬN THÀNH CÔNG (Success Header) -->
         <LinearLayout
@@ -34,7 +34,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:src="@android:drawable/checkbox_on_background"
-                android:tint="#00FF66" />
+                app:tint="#00FF66" />
 
             <TextView
                 android:layout_width="wrap_content"

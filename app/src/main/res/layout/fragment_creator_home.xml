@@ -56,7 +56,7 @@
             android:contentDescription="Tin nhắn"
             android:padding="7dp"
             android:src="@android:drawable/ic_dialog_email"
-            android:tint="#00FF66" />
+            app:tint="#00FF66" />
 
         <FrameLayout
             android:id="@+id/btnHomeNotifications"
@@ -74,7 +74,7 @@
                 android:background="#1A1A24"
                 android:padding="7dp"
                 android:src="@android:drawable/ic_popup_reminder"
-                android:tint="#00F3FF" />
+                app:tint="#00F3FF" />
 
             <TextView
                 android:id="@+id/tvNotificationBadge"
@@ -100,7 +100,7 @@
             android:contentDescription="Cài đặt"
             android:padding="6dp"
             android:src="@android:drawable/ic_menu_preferences"
-            android:tint="#FFFFFF" />
+            app:tint="#FFFFFF" />
     </LinearLayout>
 
     <EditText
@@ -272,7 +272,7 @@
             android:layout_height="28dp"
             android:contentDescription="Icon Định vị"
             android:src="@android:drawable/ic_menu_mylocation"
-            android:tint="#00FF66" />
+            app:tint="#00FF66" />
     </LinearLayout>
 
     <TextView
@@ -314,7 +314,7 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:src="@android:drawable/ic_menu_today"
-                android:tint="#00F3FF" />
+                app:tint="#00F3FF" />
 
             <LinearLayout
                 android:layout_width="0dp"
